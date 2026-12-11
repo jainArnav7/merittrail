@@ -2,40 +2,51 @@
 
 **Your journey, all in one place.**
 
-MeritTrail is an all-in-one workspace designed to help students organize school, personal life, projects, goals, and achievements in one place.
+MeritTrail is an all-in-one student workspace for school, personal life, projects, goals, and achievements.
 
-## Current status
+## Current build
 
-The public landing page is now being moved onto the main application stack. The project uses:
+The repository contains a Next.js, React, TypeScript, and Tailwind CSS application.
 
-- **Next.js** and **React** for the website and reusable interface components.
-- **TypeScript** for safer code.
-- **Tailwind CSS** for styling foundations, alongside the custom visual styles.
-- **GitHub** for source control.
+- Public product landing page.
+- Student workspace with overview dashboard.
+- Planner with task creation, completion, deletion, due dates, and priority.
+- Calendar with month navigation and tasks shown on their due dates.
+- School area for classes and teacher/period details.
+- Notes that can be edited and deleted.
+- Projects with progress tracking.
+- Achievements list.
+- Workspace settings, local data export, and sample-data reset.
+- Search for tasks.
+- Responsive desktop and mobile layouts.
 
-The current landing page is a front-end preview. Signup, login, student accounts, and saved workspace data are not connected yet.
+The workspace currently runs in **demo mode**. It saves data in the current browser using local storage. It does not have user accounts, cloud sync, shared projects, secure file uploads, grades, notifications, or a live database yet. Do not enter sensitive personal information into the demo.
 
 ## Run locally
 
-You need Node.js installed.
+Install Node.js 22 or newer, then run:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000](http://localhost:3000).
 
-To create a production build:
+To check the production build:
 
 ```bash
 npm run build
-npm start
 ```
 
-## Product areas
+## Deployment preview
 
-- **Home:** A customizable overview of the student's day, tasks, classes, deadlines, and progress.
+The project is configured for a static export under the GitHub Pages project path. A GitHub Actions workflow is included at `.github/workflows/deploy.yml`.
+
+GitHub Pages on the GitHub Free plan requires a public repository. The site is public once published. Review the repository contents and visibility before enabling Pages. This static demo is a preview, not the final multi-user MeritTrail service.
+
+## Product areas planned
+
 - **School:** Classes, schedules, assignments, tests, notes, grades, and school calendars.
 - **Planner:** Tasks, recurring tasks, priorities, and deadlines.
 - **Calendar:** One calendar combining school, personal, project, and other events.
@@ -44,9 +55,7 @@ npm start
 - **Goals and habits:** Short-term and long-term goals, smaller steps, and daily or weekly habit tracking.
 - **Achievements:** Awards, certificates, activities, leadership, milestones, and other accomplishments.
 - **Files:** A central file library with folders and links to classes, projects, and achievements.
-- **Portfolio:** A shareable portfolio that can use selected achievements and work, with student control over what is public.
-
-These are planned product areas, not claims that every feature is already built.
+- **Portfolio:** A shareable portfolio controlled by the student.
 
 ## Product principles
 
@@ -61,13 +70,13 @@ These are planned product areas, not claims that every feature is already built.
 
 ## Free development rule
 
-Development should use free and open-source tools wherever possible. Hosting, databases, storage, and other providers may have free-plan limits or change their terms. No paid service or paid API should be required for the core product. Any future service choice must be checked before it is added.
+Use free and open-source tools wherever possible. Free hosting and database plans have limits and can change. No paid service or paid API should be required for the core product. Check provider terms and limits before adding a service.
 
 ## Documentation
 
-- [VISION.md](VISION.md): Purpose, audience, and product principles.
-- [FEATURES.md](FEATURES.md): Planned features and behavior.
-- [DESIGN.md](DESIGN.md): Visual direction, navigation, onboarding, and user experience.
-- [ROADMAP.md](ROADMAP.md): Development phases and release plan.
-- [TECHNICAL.md](TECHNICAL.md): Proposed technology stack and architecture.
-- [CHANGELOG.md](CHANGELOG.md): Project updates.
+- [VISION.md](VISION.md)
+- [FEATURES.md](FEATURES.md)
+- [DESIGN.md](DESIGN.md)
+- [ROADMAP.md](ROADMAP.md)
+- [TECHNICAL.md](TECHNICAL.md)
+- [CHANGELOG.md](CHANGELOG.md)
