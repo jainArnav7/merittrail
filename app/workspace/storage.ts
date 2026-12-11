@@ -1,0 +1,270 @@
+"use client";
+
+export const WORKSPACE_STORAGE_KEY = "merittrail-workspace-v1";
+export const WORKSPACE_DATA_VERSION = 1;
+export const LEGACY_STORAGE_BACKUP_KEY = "merittrail-workspace-v1-legacy-backup";
+
+export type Task = { id: string; title: string; area: string; date: string; priority: string; done: boolean; [key: string]: unknown };
+export type ClassItem = { id: string; name: string; teacher: string; period: string; [key: string]: unknown };
+export type Note = { id: string; title: string; body: string; [key: string]: unknown };
+export type Project = { id: string; title: string; detail: string; progress: number; [key: string]: unknown };
+export type Award = { id: string; title: string; detail: string; date: string; [key: string]: unknown };
+export type Goal = { id: string; title: string; detail: string; target: string; done: boolean; [key: string]: unknown };
+export type Habit = { id: string; title: string; detail: string; days: string[]; [key: string]: unknown };
+export type WorkspaceData = {
+  name: string;
+  tasks: Task[];
+  classes: ClassItem[];
+  notes: Note[];
+  projects: Project[];
+  awards: Award[];
+  goals: Goal[];
+  habits: Habit[];
+  [key: string]: unknown;
+};
+
+type StoredWorkspace = {
+  version: number;
+  data: WorkspaceData;
+};
+
+export type ReadWorkspaceResult = {
+  data: WorkspaceData;
+  migrated: boolean;
+  message: string;
+  canWrite: boolean;
+};
+
+export type WriteWorkspaceResult = {
+  success: boolean;
+  message: string;
+};
+
+const dateKey = (date: Date) =>
+  [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const stringOr = (value: unknown, fallback: string) =>
+  typeof value === "string" ? value : fallback;
+
+const booleanOr = (value: unknown, fallback: boolean) =>
+  typeof value === "boolean" ? value : fallback;
+
+export function createStarterData(): WorkspaceData {
+  const today = dateKey(new Date());
+
+  return {
+    name: "Alex",
+    tasks: [
+      { id: "t1", title: "Review biology notes", area: "Biology", date: today, priority: "Normal", done: true },
+      { id: "t2", title: "Finish history outline", area: "History", date: today, priority: "High", done: false },
+      { id: "t3", title: "Work on science project", area: "Science", date: today, priority: "Normal", done: false },
+      { id: "t4", title: "Read for 20 minutes", area: "Personal", date: today, priority: "Low", done: false },
+    ],
+    classes: [
+      { id: "c1", name: "Algebra II", teacher: "Ms. Parker", period: "1st period" },
+      { id: "c2", name: "Chemistry", teacher: "Mr. Lee", period: "2nd period" },
+      { id: "c3", name: "Computer Science", teacher: "Ms. Chen", period: "3rd period" },
+      { id: "c4", name: "English", teacher: "Mr. Brooks", period: "4th period" },
+    ],
+    notes: [{ id: "n1", title: "Ideas for my next project", body: "Things I want to try:\n- Make the layout easier to use\n- Keep the colors simple" }],
+    projects: [
+      { id: "p1", title: "Website redesign", detail: "Plan and build a cleaner student website.", progress: 72 },
+      { id: "p2", title: "Robotics build", detail: "Track design, build, and testing work.", progress: 35 },
+    ],
+    awards: [{ id: "a1", title: "First project milestone", detail: "Finished the first working version of a personal project.", date: today }],
+    goals: [{ id: "g1", title: "Build a personal portfolio", detail: "Collect projects and work I am proud of.", target: "2027-03-01", done: false }],
+    habits: [{ id: "h1", title: "Read for 15 minutes", detail: "A small daily reading session.", days: [] }],
+  };
+}
+
+function migrateArray<T>(value: unknown, starter: T[], normalize: (item: Record<string, unknown>) => T): T[] {
+  if (!Array.isArray(value)) return starter;
+  return value
+    .filter(isRecord)
+    .map((item) => normalize(item));
+}
+
+function migrateWorkspaceData(raw: unknown): WorkspaceData {
+  const starter = createStarterData();
+  if (!isRecord(raw)) return starter;
+
+  const tasks = migrateArray(raw.tasks, starter.tasks, (item) => ({
+    ...item,
+    id: stringOr(item.id, `task-${cryptoId()}`),
+    title: stringOr(item.title, "Untitled task"),
+    area: stringOr(item.area, "Personal"),
+    date: stringOr(item.date, dateKey(new Date())),
+    priority: stringOr(item.priority, "Normal"),
+    done: booleanOr(item.done, false),
+  }));
+
+  const classes = migrateArray(raw.classes, starter.classes, (item) => ({
+    ...item,
+    id: stringOr(item.id, `class-${cryptoId()}`),
+    name: stringOr(item.name, "Untitled class"),
+    teacher: stringOr(item.teacher, "Not set"),
+    period: stringOr(item.period, "Not set"),
+  }));
+
+  const notes = migrateArray(raw.notes, starter.notes, (item) => ({
+    ...item,
+    id: stringOr(item.id, `note-${cryptoId()}`),
+    title: stringOr(item.title, "Untitled note"),
+    body: stringOr(item.body, ""),
+  }));
+
+  const projects = migrateArray(raw.projects, starter.projects, (item) => ({
+    ...item,
+    id: stringOr(item.id, `project-${cryptoId()}`),
+    title: stringOr(item.title, "Untitled project"),
+    detail: stringOr(item.detail, ""),
+    progress: typeof item.progress === "number" && Number.isFinite(item.progress)
+      ? Math.max(0, Math.min(100, item.progress))
+      : 0,
+  }));
+
+  const awards = migrateArray(raw.awards, starter.awards, (item) => ({
+    ...item,
+    id: stringOr(item.id, `achievement-${cryptoId()}`),
+    title: stringOr(item.title, "Untitled achievement"),
+    detail: stringOr(item.detail, ""),
+    date: stringOr(item.date, dateKey(new Date())),
+  }));
+
+  const goals = migrateArray(raw.goals, starter.goals, (item) => ({
+    ...item,
+    id: stringOr(item.id, `goal-${cryptoId()}`),
+    title: stringOr(item.title, "Untitled goal"),
+    detail: stringOr(item.detail, ""),
+    target: stringOr(item.target, dateKey(new Date())),
+    done: booleanOr(item.done, false),
+  }));
+
+  const habits = migrateArray(raw.habits, starter.habits, (item) => ({
+    ...item,
+    id: stringOr(item.id, `habit-${cryptoId()}`),
+    title: stringOr(item.title, "Untitled habit"),
+    detail: stringOr(item.detail, ""),
+    days: Array.isArray(item.days)
+      ? item.days.filter((day): day is string => typeof day === "string")
+      : [],
+  }));
+
+  return {
+    ...raw,
+    name: stringOr(raw.name, starter.name),
+    tasks,
+    classes,
+    notes,
+    projects,
+    awards,
+    goals,
+    habits,
+  } as WorkspaceData;
+}
+
+function cryptoId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  }
+  return Math.random().toString(36).slice(2, 10);
+}
+
+export function readWorkspaceData(): ReadWorkspaceResult {
+  const starter = createStarterData();
+
+  let saved: string | null;
+  try {
+    saved = localStorage.getItem(WORKSPACE_STORAGE_KEY);
+  } catch {
+    return {
+      data: starter,
+      migrated: false,
+      message: "Browser storage is unavailable. Changes may not persist after you leave this page.",
+      canWrite: false,
+    };
+  }
+
+  if (!saved) {
+    return { data: starter, migrated: false, message: "", canWrite: true };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(saved);
+  } catch {
+    return {
+      data: starter,
+      migrated: false,
+      message: "Saved browser data could not be read. It was left untouched.",
+      canWrite: false,
+    };
+  }
+
+  const envelope = isRecord(parsed) && typeof parsed.version === "number" && isRecord(parsed.data)
+    ? parsed as unknown as StoredWorkspace
+    : null;
+
+  if (envelope && envelope.version > WORKSPACE_DATA_VERSION) {
+    return {
+      data: migrateWorkspaceData(envelope.data),
+      migrated: false,
+      message: "This workspace was saved by a newer version of MeritTrail. It is open in read-only mode.",
+      canWrite: false,
+    };
+  }
+
+  const source = envelope ? envelope.data : parsed;
+  const migrated = !envelope || envelope.version !== WORKSPACE_DATA_VERSION;
+  const data = migrateWorkspaceData(source);
+
+  if (migrated) {
+    try {
+      const legacyBackup = localStorage.getItem(LEGACY_STORAGE_BACKUP_KEY);
+      if (!legacyBackup) {
+        localStorage.setItem(LEGACY_STORAGE_BACKUP_KEY, saved);
+      }
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify({ version: WORKSPACE_DATA_VERSION, data }));
+      return {
+        data,
+        migrated: true,
+        message: "Your existing browser data was validated and updated to the latest format.",
+        canWrite: true,
+      };
+    } catch {
+      return {
+        data,
+        migrated: false,
+        message: "Your existing browser data was read, but the updated format could not be saved.",
+        canWrite: false,
+      };
+    }
+  }
+
+  return { data, migrated: false, message: "", canWrite: true };
+}
+
+export function writeWorkspaceData(data: WorkspaceData): WriteWorkspaceResult {
+  try {
+    const stored: StoredWorkspace = { version: WORKSPACE_DATA_VERSION, data };
+    localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(stored));
+    return { success: true, message: "Saved in this browser." };
+  } catch {
+    return {
+      success: false,
+      message: "Could not save in this browser. Your current changes may be lost when this page closes.",
+    };
+  }
+}
+
+export function exportWorkspaceData(data: WorkspaceData): void {
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  link.href = url;
+  link.download = "merittrail-workspace.json";
+  link.click();
+  URL.revokeObjectURL(url);
+}

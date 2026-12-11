@@ -28,7 +28,7 @@ const features = [
     number: "04 / ACHIEVEMENTS",
     icon: "✳",
     title: <>Keep your wins<br />close.</>,
-    description: "Save certificates, awards, milestones, and moments you're proud of.",
+    description: "Save certificates, awards, milestones, and moments you&apos;re proud of.",
     color: "blue",
   },
 ];
