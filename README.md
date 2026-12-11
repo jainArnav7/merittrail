@@ -1,55 +1,70 @@
 # MeritTrail
 
-MeritTrail is an all-in-one workspace designed to help students organize school, personal life, projects, and achievements in one place.
+**Your journey, all in one place.**
 
-The goal is to make it easier to keep track of what matters without forcing every part of life into one crowded system.
+MeritTrail is an all-in-one workspace designed to help students organize school, personal life, projects, goals, and achievements in one place.
 
-## What MeritTrail aims to include
+The goal is to help students see what needs attention, know what to do next, and keep important work and records organized without forcing every part of life into one crowded system.
 
-MeritTrail is still in the planning stage. The planned areas include:
+## Who it's for
 
-- **Home:** A clear overview of what needs attention.
-- **School:** Classes, assignments, tests, notes, and grade tracking.
-- **Planner:** Tasks, schedules, and deadlines.
-- **Personal:** Goals, habits, and everyday plans.
-- **Projects:** A place to organize ongoing work and ideas.
-- **Achievements:** Activities, awards, leadership, and other milestones.
-- **Files:** A place to keep useful school and personal documents.
-- **Portfolio:** A way to share selected work and achievements.
+MeritTrail will launch with a focus on **high school and college students**. The plan is to test with a small group first, then open a public beta and slowly expand to more students.
 
-These are ideas for the product, not finished features.
+## Planned product areas
 
-## Product direction
+- **Home:** A customizable overview of the student's day, tasks, classes, deadlines, and progress.
+- **School:** Classes, schedules, assignments, tests, notes, grades, and school calendars.
+- **Planner:** Tasks, recurring tasks, priorities, and deadlines.
+- **Calendar:** One calendar combining school, personal, project, and other events.
+- **Notes:** Rich notes, class-linked notes, and future study tools.
+- **Projects:** Goals, tasks, files, notes, links, progress, and collaboration.
+- **Goals and habits:** Short-term and long-term goals, smaller steps, and daily or weekly habit tracking.
+- **Achievements:** Awards, certificates, activities, leadership, milestones, and other accomplishments.
+- **Files:** A central file library with folders and links to classes, projects, and achievements.
+- **Portfolio:** A shareable portfolio that can use selected achievements and work, with student control over what is public.
+- **Global search:** Search across classes, tasks, notes, files, events, projects, and achievements.
+- **Notifications:** In-app notifications and optional browser, mobile, and email notifications.
 
-MeritTrail will start by focusing on high school and college students. It may expand to serve more people later.
+An AI assistant and AI study tools are planned for a later stage. AI will be optional and use a credit limit. The core workspace will remain free.
 
-The experience should feel:
+## Product principles
 
-- **Organized:** Different parts of life have their own spaces.
-- **Connected:** One home dashboard brings the important information together.
-- **Simple:** Common actions should be quick and easy.
-- **Welcoming:** The product should be useful enough that people want to return.
-- **User-controlled:** People should control their information and reminders.
+- Keep the core student workspace free.
+- Never paywall access to a student's own saved schoolwork, notes, files, or achievements.
+- Keep student information private by default.
+- Let students choose which optional information and task fields they use.
+- Make onboarding skippable after basic account information.
+- Support different school schedules, including A/B and rotating schedules.
+- Keep the experience clean, minimal, modern, premium, and slightly playful.
+- Allow students to customize dashboard sections, widgets, layouts, themes, and accent colors.
+- Avoid guilt, forced streaks, fake urgency, and manipulative reminders.
+- Make the website useful on desktop first, then improve the mobile experience.
+
+## Planned development order
+
+1. Public landing page
+2. Signup and login
+3. Student onboarding
+4. Main dashboard
+5. Navigation and global search
+6. School and classes
+7. Tasks and planner
+8. Calendar
+9. Remaining product areas
 
 ## Project status
 
-MeritTrail is in the early planning stage. The product direction, features, design, and technical choices are still being worked out.
+MeritTrail is in product planning. The repository contains working product and design decisions. The first development milestone will focus on the public website and the foundations of the student workspace.
 
-## Project documentation
+## Documentation
 
-The main project decisions and plans will be kept in these files:
+- [VISION.md](VISION.md): Purpose, audience, and product principles.
+- [FEATURES.md](FEATURES.md): Planned features and behavior.
+- [DESIGN.md](DESIGN.md): Visual direction, navigation, onboarding, and user experience.
+- [ROADMAP.md](ROADMAP.md): Development phases and release plan.
+- [TECHNICAL.md](TECHNICAL.md): Proposed technology stack and architecture.
+- [CHANGELOG.md](CHANGELOG.md): Project updates.
 
-- [VISION.md](VISION.md) - Purpose, audience, goals, and product principles.
-- [FEATURES.md](FEATURES.md) - Planned features and how they should work.
-- [ROADMAP.md](ROADMAP.md) - Development phases and priorities.
-- [DESIGN.md](DESIGN.md) - Visual style, navigation, and user experience.
-- [TECHNICAL.md](TECHNICAL.md) - Technology choices and system design.
-- [CHANGELOG.md](CHANGELOG.md) - A record of project updates.
+## Important note
 
-## Development
-
-The technology stack and setup steps have not been chosen yet. They will be added here once those decisions are made.
-
-## Status
-
-MeritTrail is a work in progress.
+Features described in the documentation are plans, not claims that they are already built. Technology providers and free-tier limits may change, so hosting, storage, and service costs must be checked before launch.
