@@ -55,7 +55,7 @@ export default function WorkspacePage() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(KEY);
-      if (saved) setData(JSON.parse(saved) as Data);
+      if (saved) { const parsed = JSON.parse(saved) as Partial<Data>; setData({ ...starter, ...parsed, goals: parsed.goals ?? starter.goals, habits: parsed.habits ?? starter.habits }); }
     } catch { setToast("Could not read saved browser data."); }
     setReady(true);
   }, []);
