@@ -3,13 +3,15 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import "./workspace.css";
 
-type Tab = "overview" | "planner" | "calendar" | "school" | "notes" | "projects" | "achievements" | "settings";
+type Tab = "overview" | "planner" | "calendar" | "school" | "notes" | "projects" | "goals" | "habits" | "achievements" | "portfolio" | "inbox" | "settings";
 type Task = { id: string; title: string; area: string; date: string; priority: string; done: boolean };
 type ClassItem = { id: string; name: string; teacher: string; period: string };
 type Note = { id: string; title: string; body: string };
 type Project = { id: string; title: string; detail: string; progress: number };
 type Award = { id: string; title: string; detail: string; date: string };
-type Data = { name: string; tasks: Task[]; classes: ClassItem[]; notes: Note[]; projects: Project[]; awards: Award[] };
+type Goal = { id: string; title: string; detail: string; target: string; done: boolean };
+type Habit = { id: string; title: string; detail: string; days: string[] };
+type Data = { name: string; tasks: Task[]; classes: ClassItem[]; notes: Note[]; projects: Project[]; awards: Award[]; goals: Goal[]; habits: Habit[] };
 
 const KEY = "merittrail-workspace-v1";
 const dateKey = (date: Date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
@@ -31,13 +33,15 @@ const starter: Data = {
   ],
   notes: [{ id: "n1", title: "Ideas for my next project", body: "Things I want to try:\n- Make the layout easier to use\n- Keep the colors simple" }],
   projects: [{ id: "p1", title: "Website redesign", detail: "Plan and build a cleaner student website.", progress: 72 }, { id: "p2", title: "Robotics build", detail: "Track design, build, and testing work.", progress: 35 }],
-  awards: [{ id: "a1", title: "First project milestone", detail: "Finished the first working version of a personal project.", date: today() }]
+  awards: [{ id: "a1", title: "First project milestone", detail: "Finished the first working version of a personal project.", date: today() }],
+  goals: [{ id: "g1", title: "Build a personal portfolio", detail: "Collect projects and work I am proud of.", target: "2027-03-01", done: false }],
+  habits: [{ id: "h1", title: "Read for 15 minutes", detail: "A small daily reading session.", days: [] }]
 };
 const nav: { id: Tab; label: string; icon: string }[] = [
   { id: "overview", label: "Overview", icon: "⌂" }, { id: "planner", label: "Planner", icon: "◷" },
   { id: "calendar", label: "Calendar", icon: "▦" }, { id: "school", label: "School", icon: "▤" },
   { id: "notes", label: "Notes", icon: "▧" }, { id: "projects", label: "Projects", icon: "◇" },
-  { id: "achievements", label: "Achievements", icon: "✳" }
+  { id: "goals", label: "Goals", icon: "◎" }, { id: "habits", label: "Habits", icon: "↗" }, { id: "achievements", label: "Achievements", icon: "✳" }, { id: "portfolio", label: "Portfolio", icon: "▣" }, { id: "inbox", label: "Inbox", icon: "♧" }
 ];
 
 export default function WorkspacePage() {
@@ -93,6 +97,8 @@ export default function WorkspacePage() {
     if (modal === "note") setData((old) => ({ ...old, notes: [{ id: newId, title: form.title, body: form.body || "" }, ...old.notes] }));
     if (modal === "project") setData((old) => ({ ...old, projects: [...old.projects, { id: newId, title: form.title, detail: form.detail || "", progress: Number(form.progress) || 0 }] }));
     if (modal === "achievement") setData((old) => ({ ...old, awards: [{ id: newId, title: form.title, detail: form.detail || "", date: form.date || today() }, ...old.awards] }));
+    if (modal === "goal") setData((old) => ({ ...old, goals: [{ id: newId, title: form.title, detail: form.detail || "", target: form.date || today(), done: false }, ...old.goals] }));
+    if (modal === "habit") setData((old) => ({ ...old, habits: [{ id: newId, title: form.title, detail: form.detail || "", days: [] }, ...old.habits] }));
     setModal("");
     setToast("Saved in this browser.");
     window.setTimeout(() => setToast(""), 2200);
@@ -118,7 +124,7 @@ export default function WorkspacePage() {
       <div className="mt-side-bottom"><button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}><span>⚙</span>Settings</button><div className="mt-profile"><i>{data.name.slice(0, 1).toUpperCase()}</i><span><b>{data.name}</b><small>My workspace</small></span></div></div>
     </aside>
     <main className="mt-main">
-      <header className="mt-topbar"><div className="mt-crumb">Workspace <span>/</span> {heading}</div><label className="mt-search">⌕ <input placeholder="Search your tasks..." value={search} onChange={(e) => setSearch(e.target.value)} /></label><span className="mt-saved"><i /> Saved here</span></header>
+      <header className="mt-topbar"><div className="mt-crumb">Workspace <span>/</span> {heading}</div><label className="mt-search">⌕ <input placeholder="Search tasks..." value={search} onChange={(e) => setSearch(e.target.value)} /></label><button className="mt-quick-add" onClick={() => showModal("task")}>＋ Quick add</button><button className="mt-inbox-button" onClick={() => setTab("inbox")} aria-label="Open inbox">♧</button><span className="mt-saved"><i /> Saved here</span></header>
       <div className="mt-content">
         <div className="mt-mobile-nav">{nav.map((item) => <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>{item.icon} {item.label}</button>)}</div>
         <div className="mt-demo"><b>You're exploring a sample workspace.</b> Changes save in this browser only. Accounts and cloud sync are not connected yet.</div>
@@ -163,18 +169,27 @@ export default function WorkspacePage() {
 
         {tab === "achievements" && <><div className="mt-heading"><div><span className="mt-eyebrow">YOUR PROGRESS MATTERS</span><h1>Your achievements</h1><p>Save the things you've worked for.</p></div><button className="mt-primary" onClick={() => showModal("achievement")}>＋ Add achievement</button></div><div className="mt-awards">{data.awards.map((award) => <article className="mt-panel mt-award" key={award.id}><span>✦</span><div><h2>{award.title}</h2><p>{award.detail}</p><small>{award.date}</small></div><button onClick={() => setData((old) => ({ ...old, awards: old.awards.filter((a) => a.id !== award.id) }))}>Remove</button></article>)}{!data.awards.length && empty("Your story starts here", "Add an award or a milestone.")}</div></>}
 
+        {tab === "goals" && <><div className="mt-heading"><div><span className="mt-eyebrow">THINK BEYOND TODAY</span><h1>Your goals</h1><p>Break big plans into small steps. Move at your own pace.</p></div><button className="mt-primary" onClick={() => showModal("goal")}>＋ New goal</button></div><div className="mt-cards">{data.goals.map((goal) => <article className="mt-panel mt-goal-card" key={goal.id}><div className="mt-goal-top"><span>◎ Goal</span><button onClick={() => setData((old) => ({ ...old, goals: old.goals.map((g) => g.id === goal.id ? { ...g, done: !g.done } : g) }))}>{goal.done ? "Reopen" : "Mark complete"}</button></div><h2>{goal.title}</h2><p>{goal.detail}</p><small>Target: {goal.target}</small><div className="mt-goal-bottom"><b>{goal.done ? "Completed" : "In progress"}</b><button onClick={() => setData((old) => ({ ...old, goals: old.goals.filter((g) => g.id !== goal.id) }))}>Delete</button></div></article>)}{!data.goals.length && empty("Start with one goal", "It can be small. You can change it anytime.")}</div></>}
+
+        {tab === "habits" && <><div className="mt-heading"><div><span className="mt-eyebrow">SMALL STEPS ADD UP</span><h1>Your habits</h1><p>Track routines without pressure or forced streaks.</p></div><button className="mt-primary" onClick={() => showModal("habit")}>＋ Add habit</button></div><div className="mt-cards">{data.habits.map((habit) => <article className="mt-panel mt-habit-card" key={habit.id}><span className="mt-project-symbol">↗</span><h2>{habit.title}</h2><p>{habit.detail}</p><div className="mt-habit-days">{["M","T","W","T","F","S","S"].map((day, i) => <button key={i} className={habit.days.includes(String(i)) ? "checked" : ""} onClick={() => setData((old) => ({ ...old, habits: old.habits.map((h) => h.id === habit.id ? { ...h, days: h.days.includes(String(i)) ? h.days.filter((d) => d !== String(i)) : [...h.days, String(i)] } : h) }))}>{day}</button>)}</div><small>{habit.days.length} of 7 days checked this week</small><button className="mt-text-action" onClick={() => setData((old) => ({ ...old, habits: old.habits.filter((h) => h.id !== habit.id) }))}>Remove habit</button></article>)}{!data.habits.length && empty("Build a routine that works for you", "Add one habit to start.")}</div></>}
+
+        {tab === "portfolio" && <><div className="mt-heading"><div><span className="mt-eyebrow">SHOW WHAT YOU HAVE MADE</span><h1>Your portfolio</h1><p>A private collection of projects and milestones. Public sharing is not enabled in this demo.</p></div><button className="mt-primary" onClick={() => setTab("projects")}>＋ Add a project</button></div><section className="mt-panel mt-portfolio-intro"><div className="mt-portfolio-avatar">{data.name.slice(0,1).toUpperCase()}</div><div><h2>{data.name || "Your name"}</h2><p>Student · Building, learning, and exploring</p><small>{data.projects.length} projects · {data.awards.length} achievements</small></div></section><div className="mt-cards mt-portfolio-grid">{data.projects.map((project) => <article className="mt-panel mt-project-card" key={project.id}><span className="mt-project-symbol">◇</span><h2>{project.title}</h2><p>{project.detail}</p><div className="mt-bar"><i style={{width: project.progress + "%"}} /></div><small>{project.progress}% complete</small></article>)}</div></>}
+
+        {tab === "inbox" && <><div className="mt-heading"><div><span className="mt-eyebrow">STAY IN THE LOOP</span><h1>Your inbox</h1><p>Helpful reminders from your own workspace.</p></div></div><div className="mt-panel">{data.tasks.filter((task) => !task.done && task.date <= today()).length ? data.tasks.filter((task) => !task.done && task.date <= today()).map((task) => <div className="mt-inbox-item" key={task.id}><span>!</span><div><b>{task.date < today() ? "Past due task" : "Due today"}</b><p>{task.title} · {task.area}</p></div><button onClick={() => {setTab("planner");setSearch(task.title);}}>View task</button></div>) : empty("You're all caught up", "When tasks are due, reminders will appear here.")}</div></>}
+
         {tab === "settings" && <><div className="mt-heading"><div><span className="mt-eyebrow">MAKE IT YOURS</span><h1>Workspace settings</h1><p>Change the basics of your space.</p></div></div><div className="mt-cards mt-settings"><section className="mt-panel"><h2>Your profile</h2><p>Change the name shown in your workspace.</p><label>Display name<input value={data.name} maxLength={40} onChange={(e) => setData((old) => ({ ...old, name: e.target.value }))} /></label><div className="mt-info"><b>Storage: this browser only</b><small>Your information does not sync to another device yet.</small></div></section><section className="mt-panel"><h2>Data and privacy</h2><p>Keep a copy of the information in this demo.</p><button className="mt-secondary" onClick={() => { const link = document.createElement("a"); const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })); link.href = url; link.download = "merittrail-workspace.json"; link.click(); URL.revokeObjectURL(url); }}>Download my data ↓</button><div className="mt-info"><b>Demo mode</b><small>Sign-up, login, and cloud sync are not connected yet.</small></div><button className="mt-danger" onClick={() => { if (confirm("Replace your local changes with the example data?")) setData(starter); }}>Reset example data</button></section></div></>}
         <footer className="mt-footer"><b>MeritTrail</b><span>Your journey, all in one place.</span><small>Demo workspace · Saved in this browser</small></footer>
       </div>
     </main>
 
     {modal && <div className="mt-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setModal(""); }}><form className="mt-modal" onSubmit={saveForm}><div className="mt-modal-head"><div><span className="mt-eyebrow">ADD TO YOUR WORKSPACE</span><h2>{modal === "task" ? "New task" : modal === "class" ? "New class" : modal === "note" ? "New note" : modal === "project" ? "New project" : "New achievement"}</h2></div><button type="button" onClick={() => setModal("")}>×</button></div>
-      <label>{modal === "task" ? "Task name" : modal === "class" ? "Class name" : modal === "note" ? "Note title" : modal === "project" ? "Project name" : "Achievement name"}<input required autoFocus value={form.title || ""} onChange={(e) => changeForm("title", e.target.value)} placeholder="Give it a name..." /></label>
+      <label>{modal === "task" ? "Task name" : modal === "class" ? "Class name" : modal === "note" ? "Note title" : modal === "project" ? "Project name" : modal === "goal" ? "Goal name" : modal === "habit" ? "Habit name" : "Achievement name"}<input required autoFocus value={form.title || ""} onChange={(e) => changeForm("title", e.target.value)} placeholder="Give it a name..." /></label>
       {modal === "task" && <><label>Class or area<input value={form.area || ""} onChange={(e) => changeForm("area", e.target.value)} placeholder="e.g. Chemistry or Personal" list="mt-classes" /><datalist id="mt-classes">{data.classes.map((c) => <option key={c.id} value={c.name} />)}</datalist></label><div className="mt-two"><label>Due date<input type="date" value={form.date || today()} onChange={(e) => changeForm("date", e.target.value)} /></label><label>Priority<select value={form.priority || "Normal"} onChange={(e) => changeForm("priority", e.target.value)}><option>Low</option><option>Normal</option><option>High</option></select></label></div></>}
       {modal === "class" && <><label>Teacher<input value={form.teacher || ""} onChange={(e) => changeForm("teacher", e.target.value)} placeholder="Teacher name" /></label><label>Period<input value={form.period || ""} onChange={(e) => changeForm("period", e.target.value)} placeholder="e.g. 2nd period" /></label></>}
       {modal === "note" && <label>Note<textarea rows={5} value={form.body || ""} onChange={(e) => changeForm("body", e.target.value)} placeholder="Write something down..." /></label>}
       {modal === "project" && <><label>Description<input value={form.detail || ""} onChange={(e) => changeForm("detail", e.target.value)} placeholder="What are you working on?" /></label><label>Starting progress: {form.progress || "0"}%<input type="range" min="0" max="100" step="5" value={form.progress || "0"} onChange={(e) => changeForm("progress", e.target.value)} /></label></>}
       {modal === "achievement" && <><label>Details<textarea rows={3} value={form.detail || ""} onChange={(e) => changeForm("detail", e.target.value)} placeholder="What did you accomplish?" /></label><label>Date<input type="date" value={form.date || today()} onChange={(e) => changeForm("date", e.target.value)} /></label></>}
+      {(modal === "goal" || modal === "habit") && <><label>Description<textarea rows={3} value={form.detail || ""} onChange={(e) => changeForm("detail", e.target.value)} placeholder="What does this mean to you?" /></label>{modal === "goal" && <label>Target date<input type="date" value={form.date || today()} onChange={(e) => changeForm("date", e.target.value)} /></label>}</>}
       <div className="mt-modal-actions"><button type="button" className="mt-secondary" onClick={() => setModal("")}>Cancel</button><button className="mt-primary" type="submit">Save</button></div>
     </form></div>}
   </div>;
