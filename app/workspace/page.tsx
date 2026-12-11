@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
   createStarterData,
   exportWorkspaceData,
@@ -11,6 +11,8 @@ import {
   type TaskPriority,
   type PersonalEvent,
 } from "./storage";
+import SchoolView from "./SchoolView";
+import { getClassGrade, getPeriodsForDate } from "./school-utils";
 import "./workspace.css";
 
 type Tab = "overview" | "planner" | "calendar" | "school" | "notes" | "projects" | "goals" | "habits" | "achievements" | "portfolio" | "inbox" | "settings";
@@ -40,6 +42,8 @@ export default function WorkspacePage() {
   const [data, setData] = useState<WorkspaceData>(starter);
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>("overview");
+  const [requestAddSchoolwork, setRequestAddSchoolwork] = useState(false);
+  const handleSchoolworkRequestHandled = useCallback(() => setRequestAddSchoolwork(false), []);
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState("");
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
@@ -134,6 +138,14 @@ export default function WorkspacePage() {
   const pickedItems = calendarItems.filter((item) => item.date === picked);
   const overdueCount = data.tasks.filter((task) => !task.done && task.date && task.date < today()).length;
   const upcomingCount = data.tasks.filter((task) => !task.done && task.date > today()).length;
+  const schoolwork = data.tasks.filter((task) => task.schoolClassId && task.schoolType);
+  const overdueSchoolwork = schoolwork.filter((task) => !task.done && task.date && task.date < today());
+  const upcomingAssessments = schoolwork.filter((task) => task.schoolType !== "assignment" && !task.done && task.date >= today())
+    .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
+  const recentGrades = schoolwork.filter((task) => typeof task.earnedPoints === "number" && typeof task.totalPoints === "number" && task.totalPoints > 0)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3);
+  const manualGrades = data.classes.filter((item) => typeof item.manualGrade === "number" && Number.isFinite(item.manualGrade)).slice(0, 3);
+  const todayPeriods = getPeriodsForDate(data.schedule, today());
   const calendarTitle = calendarView === "month"
     ? month.toLocaleDateString(undefined, { month: "long", year: "numeric" })
     : calendarView === "day"
@@ -189,6 +201,7 @@ export default function WorkspacePage() {
     }
     if (modal === "task") {
       const existing = data.tasks.find((task) => task.id === editingTaskId);
+      const classForArea = data.classes.find((classItem) => classItem.name === (form.area || "Personal"));
       const existingSubtasks = existing?.subtasks ?? [];
       const subtasks = (form.subtasks ?? "")
         .split("\n")
@@ -206,6 +219,7 @@ export default function WorkspacePage() {
         description: form.description || "",
         subtasks,
         createdAt: existing?.createdAt ?? new Date().toISOString(),
+        schoolClassId: existing?.schoolClassId || classForArea?.id,
       };
       setData((old) => ({
         ...old,
@@ -231,7 +245,6 @@ export default function WorkspacePage() {
           : [updatedEvent, ...old.events],
       }));
     }
-    if (modal === "class") setData((old) => ({ ...old, classes: [...old.classes, { id: newId, name: form.title, teacher: form.teacher || "Not set", period: form.period || "Not set" }] }));
     if (modal === "note") setData((old) => ({ ...old, notes: [{ id: newId, title: form.title, body: form.body || "" }, ...old.notes] }));
     if (modal === "project") setData((old) => ({ ...old, projects: [...old.projects, { id: newId, title: form.title, detail: form.detail || "", progress: Number(form.progress) || 0 }] }));
     if (modal === "achievement") setData((old) => ({ ...old, awards: [{ id: newId, title: form.title, detail: form.detail || "", date: form.date || today() }, ...old.awards] }));
@@ -240,7 +253,7 @@ export default function WorkspacePage() {
     closeModal();
     showToast("Saved in this browser.", "success");
   }
-  function toggleTask(taskId: string) { setData((old) => ({ ...old, tasks: old.tasks.map((task) => task.id === taskId ? { ...task, done: !task.done } : task) })); }
+  function toggleTask(taskId: string) { setData((old) => ({ ...old, tasks: old.tasks.map((task) => task.id === taskId ? { ...task, done: !task.done, schoolStatus: task.schoolType ? (!task.done ? "Completed" : "Not Started") : task.schoolStatus } : task) })); }
   function toggleSubtask(taskId: string, subtaskId: string) {
     setData((old) => ({
       ...old,
@@ -253,12 +266,25 @@ export default function WorkspacePage() {
     const index = data.tasks.findIndex((task) => task.id === taskId);
     const deleted = data.tasks[index];
     if (!deleted) return;
-    setData((old) => ({ ...old, tasks: old.tasks.filter((task) => task.id !== taskId) }));
+    const linkedStudyTaskIds = data.tasks.filter((task) => task.relatedSchoolworkId === taskId).map((task) => task.id);
+    setData((old) => ({
+      ...old,
+      tasks: old.tasks
+        .filter((task) => task.id !== taskId)
+        .map((task) => task.relatedSchoolworkId === taskId ? { ...task, relatedSchoolworkId: undefined } : task),
+    }));
     showToast("Task deleted.", "success", {
       label: "Undo",
       run: () => setData((old) => old.tasks.some((task) => task.id === deleted.id)
         ? old
-        : { ...old, tasks: [...old.tasks.slice(0, Math.min(index, old.tasks.length)), deleted, ...old.tasks.slice(Math.min(index, old.tasks.length))] }),
+        : {
+          ...old,
+          tasks: [
+            ...old.tasks.slice(0, Math.min(index, old.tasks.length)),
+            deleted,
+            ...old.tasks.slice(Math.min(index, old.tasks.length)),
+          ].map((task) => linkedStudyTaskIds.includes(task.id) ? { ...task, relatedSchoolworkId: deleted.id } : task),
+        }),
     });
   }
   function deleteEvent(eventId: string) {
@@ -289,7 +315,7 @@ export default function WorkspacePage() {
   function taskRow(task: Task, withDate = false, showDetails = false) {
     const row = <div className={"task-row " + (task.done ? "done" : "")}>
       <button className="task-check" onClick={() => toggleTask(task.id)} aria-label={task.done ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`}>{task.done ? "✓" : ""}</button>
-      <button className="task-title" onClick={() => openTaskModal(task)} aria-label={`Edit ${task.title}`}><b>{task.title}</b><small>{task.area}</small></button>
+      <button className="task-title" onClick={() => openTaskModal(task)} aria-label={`Edit ${task.title}`}><b>{task.title}</b><small>{task.area}{task.schoolType ? ` · ${task.schoolType}` : ""}</small></button>
       {withDate && <span className="task-date">{task.date ? localDate(task.date).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "No due date"}</span>}
       <span className={"priority " + task.priority.toLowerCase()}>{task.priority}</span>
       <button className="task-edit-small" onClick={() => openTaskModal(task)} aria-label={`Edit ${task.title}`}>Edit</button>
@@ -344,8 +370,22 @@ export default function WorkspacePage() {
               {data.tasks.filter((task) => !task.done && task.date >= today()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4).map((task) => <div className="mt-upcoming" key={task.id}><b>{new Date(task.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}</b><span>{task.title}<small>{task.area}</small></span></div>)}
               {!data.tasks.some((task) => !task.done && task.date >= today()) && empty("You&apos;re all caught up", "New deadlines will show here.")}
             </section>
-            <section className="mt-panel"><PanelHead title="Your classes" sub="Your school day, in one place." action="All classes ↗" onAction={() => setTab("school")} />
-              <div className="mt-class-list">{data.classes.slice(0, 4).map((item, i) => <div key={item.id}><i className={"class-dot dot-" + (i % 4)} /><span><b>{item.name}</b><small>{item.period}</small></span></div>)}</div>
+            <section className="mt-panel"><PanelHead title="Today&apos;s classes" sub={data.schedule?.enabled ? "From your optional schedule setup." : "Set up an optional schedule in School."} action="School ↗" onAction={() => setTab("school")} />
+              {todayPeriods.length ? <div className="mt-class-list">{todayPeriods.slice(0, 6).map((period) => {
+                const item = data.classes.find((classItem) => classItem.id === period.classId);
+                const grade = item ? getClassGrade(item, data.tasks) : null;
+                return <div key={period.id}><i className="class-dot" style={{ backgroundColor: item?.color ?? "#978fe0" }} /><span><b>{item?.name ?? "Class removed"}</b><small>{period.startTime}{period.endTime ? `–${period.endTime}` : ""} · {grade ? `${grade.value.toFixed(0)}% grade` : period.label}</small></span></div>;
+              })}</div> : <div className="mt-school-hint">{data.schedule?.enabled ? "No class periods scheduled today." : "No schedule configured; MeritTrail does not assume your school's rotation."}</div>}
+            </section>
+            <section className="mt-panel"><PanelHead title="School deadlines" sub="Upcoming assessments and work that needs attention." action="School ↗" onAction={() => setTab("school")} />
+              {overdueSchoolwork.length > 0 && <div className="mt-school-overdue">{overdueSchoolwork.length} overdue item{overdueSchoolwork.length === 1 ? "" : "s"}</div>}
+              {upcomingAssessments.length ? upcomingAssessments.slice(0, 3).map((task) => <div className="mt-upcoming" key={task.id}><b>{task.date ? new Date(`${task.date}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "No date"}</b><span>{task.title}<small>{task.schoolType} · {data.classes.find((item) => item.id === task.schoolClassId)?.name ?? "Class"}</small></span></div>) : <div className="mt-school-hint">No upcoming tests, quizzes, or exams.</div>}
+              <button className="mt-add-inline" onClick={() => { setTab("school"); setRequestAddSchoolwork(true); }}>＋ Add schoolwork</button>
+            </section>
+            <section className="mt-panel"><PanelHead title="Recent grades" sub="From recorded points or your manual grades." action="School ↗" onAction={() => setTab("school")} />
+              {recentGrades.map((task) => <div className="mt-upcoming" key={task.id}><b>{((task.earnedPoints ?? 0) / (task.totalPoints ?? 1) * 100).toFixed(1)}%</b><span>{task.title}<small>{task.earnedPoints}/{task.totalPoints} points</small></span></div>)}
+              {manualGrades.map((item) => <div className="mt-upcoming" key={`manual-${item.id}`}><b>{item.manualGrade?.toFixed(1)}%</b><span>{item.name}<small>Manual class grade · entered by you</small></span></div>)}
+              {!recentGrades.length && !manualGrades.length && <div className="mt-school-hint">Record points in School to see grades here.</div>}
             </section>
             <section className="mt-panel"><PanelHead title="Project progress" sub="Keep your ideas moving." action="Projects ↗" onAction={() => setTab("projects")} />
               {data.projects.slice(0, 3).map((project) => <div className="mt-project-progress" key={project.id}><div><b>{project.title}</b><span>{project.progress}%</span></div><div className="mt-bar"><i style={{ width: project.progress + "%" }} /></div></div>)}
@@ -409,11 +449,11 @@ export default function WorkspacePage() {
                   return <button key={key} className={picked === key ? "picked" : ""} onClick={() => setPicked(key)}>
                     <small>{day.toLocaleDateString(undefined, { weekday: "short" })}</small><b>{day.getDate()}</b>
                     {items.length > 0 && <span>{items.length} item{items.length === 1 ? "" : "s"}</span>}
-                    {items.slice(0, 3).map((item) => <i key={`${item.type}-${item.id}`} className={item.type}>{item.title}</i>)}
+                    {items.slice(0, 3).map((item) => <i key={`${item.type}-${item.id}`} className={item.type}>{item.type === "task" && item.task.schoolType ? `${item.task.schoolType}: ` : ""}{item.title}</i>)}
                   </button>;
                 })}
               </div>}
-              {calendarView === "day" && <div className="mt-day-view"><b>{localDate(picked).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</b>{pickedItems.length ? pickedItems.map((item) => <div key={`${item.type}-${item.id}`} className={"mt-calendar-day-item " + item.type}><span>{item.type === "task" ? "Task" : "Event"}</span><b>{item.title}</b></div>) : empty("Nothing planned", "This day is clear for now.")}</div>}
+              {calendarView === "day" && <div className="mt-day-view"><b>{localDate(picked).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</b>{pickedItems.length ? pickedItems.map((item) => <div key={`${item.type}-${item.id}`} className={"mt-calendar-day-item " + item.type}><span>{item.type === "task" ? item.task.schoolType ?? "Task" : "Event"}</span><b>{item.title}</b></div>) : empty("Nothing planned", "This day is clear for now.")}</div>}
             </section>
             <section className="mt-panel mt-agenda">
               <span className="mt-eyebrow">SELECTED DAY</span>
@@ -430,9 +470,9 @@ export default function WorkspacePage() {
           </div>
         </>}
 
-        {tab === "school" && <><div className="mt-heading"><div><span className="mt-eyebrow">YOUR SCHOOL SPACE</span><h1>Your classes</h1><p>Keep the details for each class together.</p></div><button className="mt-primary" onClick={() => showModal("class")}>＋ Add class</button></div><div className="mt-cards">{data.classes.map((item, i) => <article className="mt-panel mt-class-card" key={item.id}><i className={"class-band band-" + (i % 4)} /><div className="mt-class-letter">{item.name.slice(0, 1)}</div><h2>{item.name}</h2><p>{item.teacher}</p><small>{item.period}</small><div className="mt-card-foot"><span>{data.tasks.filter((task) => task.area === item.name && !task.done).length} open tasks</span><button onClick={() => showModal("task", { area: item.name })}>＋ Add task</button></div></article>)}{!data.classes.length && empty("No classes yet", "Add your first class.")}</div></>}
+        {tab === "school" && <SchoolView data={data} setData={setData} requestAddWork={requestAddSchoolwork} onAddWorkRequestHandled={handleSchoolworkRequestHandled} />}
 
-        {tab === "notes" && <><div className="mt-heading"><div><span className="mt-eyebrow">SAVE YOUR THOUGHTS</span><h1>Your notes</h1><p>Keep ideas and class notes close by.</p></div><button className="mt-primary" onClick={() => showModal("note")}>＋ New note</button></div><div className="mt-cards">{data.notes.map((note) => <article className="mt-panel mt-note" key={note.id}><input aria-label="Note title" value={note.title} onChange={(e) => setData((old) => ({ ...old, notes: old.notes.map((n) => n.id === note.id ? { ...n, title: e.target.value } : n) }))} /><textarea aria-label="Note content" value={note.body} onChange={(e) => setData((old) => ({ ...old, notes: old.notes.map((n) => n.id === note.id ? { ...n, body: e.target.value } : n) }))} placeholder="Start writing..." /><button onClick={() => setData((old) => ({ ...old, notes: old.notes.filter((n) => n.id !== note.id) }))}>Delete note</button></article>)}{!data.notes.length && empty("A blank page", "Create a note to save an idea.")}</div></>}
+        {tab === "notes" && <><div className="mt-heading"><div><span className="mt-eyebrow">SAVE YOUR THOUGHTS</span><h1>Your notes</h1><p>Keep ideas and class notes close by.</p></div><button className="mt-primary" onClick={() => showModal("note")}>＋ New note</button></div><div className="mt-cards">{data.notes.map((note) => <article className="mt-panel mt-note" key={note.id}><input aria-label="Note title" value={note.title} onChange={(e) => setData((old) => ({ ...old, notes: old.notes.map((n) => n.id === note.id ? { ...n, title: e.target.value } : n) }))} />{(note.classId || note.classLabel || note.topic) && <small className="mt-note-link">{note.classId ? data.classes.find((item) => item.id === note.classId)?.name ?? note.classLabel : note.classLabel}{note.topic ? ` · ${note.topic}` : ""}</small>}<textarea aria-label="Note content" value={note.body} onChange={(e) => setData((old) => ({ ...old, notes: old.notes.map((n) => n.id === note.id ? { ...n, body: e.target.value } : n) }))} placeholder="Start writing..." /><button onClick={() => setData((old) => ({ ...old, notes: old.notes.filter((n) => n.id !== note.id) }))}>Delete note</button></article>)}{!data.notes.length && empty("A blank page", "Create a note to save an idea.")}</div></>}
 
         {tab === "projects" && <><div className="mt-heading"><div><span className="mt-eyebrow">TURN IDEAS INTO ACTION</span><h1>Your projects</h1><p>Track the work you&apos;re building, learning, and exploring.</p></div><button className="mt-primary" onClick={() => showModal("project")}>＋ New project</button></div><div className="mt-cards">{data.projects.map((project) => <article className="mt-panel mt-project-card" key={project.id}><span className="mt-project-symbol">◇</span><h2>{project.title}</h2><p>{project.detail}</p><div className="mt-project-progress"><div><span>Progress</span><b>{project.progress}%</b></div><div className="mt-bar"><i style={{ width: project.progress + "%" }} /></div></div><div className="mt-project-buttons"><button onClick={() => setData((old) => ({ ...old, projects: old.projects.map((p) => p.id === project.id ? { ...p, progress: Math.max(0, p.progress - 10) } : p) }))}>− 10%</button><button onClick={() => setData((old) => ({ ...old, projects: old.projects.map((p) => p.id === project.id ? { ...p, progress: Math.min(100, p.progress + 10) } : p) }))}>+ 10%</button><button onClick={() => setData((old) => ({ ...old, projects: old.projects.filter((p) => p.id !== project.id) }))}>Delete</button></div></article>)}{!data.projects.length && empty("Start something new", "Add a project to track its progress.")}</div></>}
 
@@ -451,11 +491,10 @@ export default function WorkspacePage() {
       </div>
     </main>
 
-    {modal && <div className="mt-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) closeModal(); }}><form className="mt-modal" onSubmit={saveForm}><div className="mt-modal-head"><div><span className="mt-eyebrow">{editingTaskId || editingEventId ? "UPDATE YOUR WORKSPACE" : "ADD TO YOUR WORKSPACE"}</span><h2>{modal === "task" ? (editingTaskId ? "Edit task" : "New task") : modal === "event" ? (editingEventId ? "Edit event" : "New personal event") : modal === "class" ? "New class" : modal === "note" ? "New note" : modal === "project" ? "New project" : modal === "goal" ? "New goal" : modal === "habit" ? "New habit" : "New achievement"}</h2></div><button type="button" onClick={closeModal} aria-label="Close dialog">×</button></div>
-      <label>{modal === "task" ? "Task name" : modal === "event" ? "Event name" : modal === "class" ? "Class name" : modal === "note" ? "Note title" : modal === "project" ? "Project name" : modal === "goal" ? "Goal name" : modal === "habit" ? "Habit name" : "Achievement name"}<input required autoFocus value={form.title || ""} onChange={(e) => changeForm("title", e.target.value)} placeholder="Give it a name..." /></label>
+    {modal && <div className="mt-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) closeModal(); }}><form className="mt-modal" onSubmit={saveForm}><div className="mt-modal-head"><div><span className="mt-eyebrow">{editingTaskId || editingEventId ? "UPDATE YOUR WORKSPACE" : "ADD TO YOUR WORKSPACE"}</span><h2>{modal === "task" ? (editingTaskId ? "Edit task" : "New task") : modal === "event" ? (editingEventId ? "Edit event" : "New personal event") : modal === "note" ? "New note" : modal === "project" ? "New project" : modal === "goal" ? "New goal" : modal === "habit" ? "New habit" : "New achievement"}</h2></div><button type="button" onClick={closeModal} aria-label="Close dialog">×</button></div>
+      <label>{modal === "task" ? "Task name" : modal === "event" ? "Event name" : modal === "note" ? "Note title" : modal === "project" ? "Project name" : modal === "goal" ? "Goal name" : modal === "habit" ? "Habit name" : "Achievement name"}<input required autoFocus value={form.title || ""} onChange={(e) => changeForm("title", e.target.value)} placeholder="Give it a name..." /></label>
       {modal === "task" && <><label>Class or area<input value={form.area || ""} onChange={(e) => changeForm("area", e.target.value)} placeholder="e.g. Chemistry or Personal" list="mt-classes" /><datalist id="mt-classes">{data.classes.map((c) => <option key={c.id} value={c.name} />)}</datalist></label><div className="mt-two"><label>Due date<input type="date" value={form.date || ""} onChange={(e) => changeForm("date", e.target.value)} /></label><label>Priority<select value={form.priority || "Medium"} onChange={(e) => changeForm("priority", e.target.value)}><option>Low</option><option>Medium</option><option>High</option></select></label></div><label>Description<textarea rows={3} value={form.description || ""} onChange={(e) => changeForm("description", e.target.value)} placeholder="Add helpful details..." /></label><label>Subtasks <small>One step per line</small><textarea rows={3} value={form.subtasks || ""} onChange={(e) => changeForm("subtasks", e.target.value)} placeholder={"Gather materials\nReview the notes"} /></label></>}
       {modal === "event" && <><label>Date<input required type="date" value={form.date || ""} onChange={(e) => changeForm("date", e.target.value)} /></label><label>Description<textarea rows={3} value={form.description || ""} onChange={(e) => changeForm("description", e.target.value)} placeholder="Optional details..." /></label></>}
-      {modal === "class" && <><label>Teacher<input value={form.teacher || ""} onChange={(e) => changeForm("teacher", e.target.value)} placeholder="Teacher name" /></label><label>Period<input value={form.period || ""} onChange={(e) => changeForm("period", e.target.value)} placeholder="e.g. 2nd period" /></label></>}
       {modal === "note" && <label>Note<textarea rows={5} value={form.body || ""} onChange={(e) => changeForm("body", e.target.value)} placeholder="Write something down..." /></label>}
       {modal === "project" && <><label>Description<input value={form.detail || ""} onChange={(e) => changeForm("detail", e.target.value)} placeholder="What are you working on?" /></label><label>Starting progress: {form.progress || "0"}%<input type="range" min="0" max="100" step="5" value={form.progress || "0"} onChange={(e) => changeForm("progress", e.target.value)} /></label></>}
       {modal === "achievement" && <><label>Details<textarea rows={3} value={form.detail || ""} onChange={(e) => changeForm("detail", e.target.value)} placeholder="What did you accomplish?" /></label><label>Date<input type="date" value={form.date || today()} onChange={(e) => changeForm("date", e.target.value)} /></label></>}

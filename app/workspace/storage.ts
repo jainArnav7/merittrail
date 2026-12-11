@@ -1,10 +1,13 @@
 "use client";
 
 export const WORKSPACE_STORAGE_KEY = "merittrail-workspace-v1";
-export const WORKSPACE_DATA_VERSION = 2;
+export const WORKSPACE_DATA_VERSION = 3;
 export const LEGACY_STORAGE_BACKUP_KEY = "merittrail-workspace-v1-legacy-backup";
 
 export type TaskPriority = "Low" | "Medium" | "High";
+export type SchoolworkType = "assignment" | "test" | "quiz" | "exam";
+export type SchoolworkStatus = "Not Started" | "In Progress" | "Completed";
+export type ScheduleDayType = "A" | "B" | "Regular";
 export type Subtask = { id: string; title: string; done: boolean };
 export type Task = {
   id: string;
@@ -16,6 +19,15 @@ export type Task = {
   description: string;
   subtasks: Subtask[];
   createdAt: string;
+  schoolClassId?: string;
+  schoolType?: SchoolworkType;
+  schoolStatus?: SchoolworkStatus;
+  topic?: string;
+  studyNotes?: string;
+  earnedPoints?: number;
+  totalPoints?: number;
+  gradeWeight?: number;
+  relatedSchoolworkId?: string;
   [key: string]: unknown;
 };
 export type PersonalEvent = {
@@ -26,8 +38,35 @@ export type PersonalEvent = {
   createdAt: string;
   [key: string]: unknown;
 };
-export type ClassItem = { id: string; name: string; teacher: string; period: string; [key: string]: unknown };
-export type Note = { id: string; title: string; body: string; [key: string]: unknown };
+export type ClassItem = {
+  id: string;
+  name: string;
+  teacher: string;
+  period: string;
+  room: string;
+  subject: string;
+  color: string;
+  description: string;
+  gradeMode: "points" | "weighted";
+  manualGrade?: number;
+  [key: string]: unknown;
+};
+export type Note = { id: string; title: string; body: string; classId?: string; classLabel?: string; topic?: string; [key: string]: unknown };
+export type SchedulePeriod = {
+  id: string;
+  label: string;
+  dayType: ScheduleDayType;
+  classId: string;
+  startTime: string;
+  endTime: string;
+};
+export type ScheduleConfig = {
+  enabled: boolean;
+  startDate: string;
+  schoolDays: number[];
+  rotation: Array<"A" | "B">;
+  periods: SchedulePeriod[];
+};
 export type Project = { id: string; title: string; detail: string; progress: number; [key: string]: unknown };
 export type Award = { id: string; title: string; detail: string; date: string; [key: string]: unknown };
 export type Goal = { id: string; title: string; detail: string; target: string; done: boolean; [key: string]: unknown };
@@ -38,6 +77,7 @@ export type WorkspaceData = {
   events: PersonalEvent[];
   classes: ClassItem[];
   notes: Note[];
+  schedule: ScheduleConfig | null;
   projects: Project[];
   awards: Award[];
   goals: Goal[];
@@ -74,6 +114,9 @@ const stringOr = (value: unknown, fallback: string) =>
 const booleanOr = (value: unknown, fallback: boolean) =>
   typeof value === "boolean" ? value : fallback;
 
+const numberOrUndefined = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined;
+
 function validDateOrEmpty(value: unknown, fallback: string): string {
   if (typeof value !== "string") return fallback;
   if (value === "") return "";
@@ -85,6 +128,20 @@ function validDateOrEmpty(value: unknown, fallback: string): string {
 function taskPriority(value: unknown): TaskPriority {
   if (value === "Low" || value === "Medium" || value === "High") return value;
   return "Medium";
+}
+
+function schoolworkType(value: unknown): SchoolworkType | undefined {
+  if (value === "assignment" || value === "test" || value === "quiz" || value === "exam") return value;
+  return undefined;
+}
+
+function schoolworkStatus(value: unknown): SchoolworkStatus | undefined {
+  if (value === "Not Started" || value === "In Progress" || value === "Completed") return value;
+  return undefined;
+}
+
+function classGradeMode(value: unknown): "points" | "weighted" {
+  return value === "weighted" ? "weighted" : "points";
 }
 
 export function createStarterData(): WorkspaceData {
@@ -100,12 +157,13 @@ export function createStarterData(): WorkspaceData {
     ],
     events: [],
     classes: [
-      { id: "c1", name: "Algebra II", teacher: "Ms. Parker", period: "1st period" },
-      { id: "c2", name: "Chemistry", teacher: "Mr. Lee", period: "2nd period" },
-      { id: "c3", name: "Computer Science", teacher: "Ms. Chen", period: "3rd period" },
-      { id: "c4", name: "English", teacher: "Mr. Brooks", period: "4th period" },
+      { id: "c1", name: "Algebra II", teacher: "Ms. Parker", period: "1st period", room: "", subject: "Mathematics", color: "#8f88d9", description: "", gradeMode: "points" },
+      { id: "c2", name: "Chemistry", teacher: "Mr. Lee", period: "2nd period", room: "", subject: "Science", color: "#e5a078", description: "", gradeMode: "points" },
+      { id: "c3", name: "Computer Science", teacher: "Ms. Chen", period: "3rd period", room: "", subject: "Technology", color: "#7895d7", description: "", gradeMode: "points" },
+      { id: "c4", name: "English", teacher: "Mr. Brooks", period: "4th period", room: "", subject: "English", color: "#7db39a", description: "", gradeMode: "points" },
     ],
     notes: [{ id: "n1", title: "Ideas for my next project", body: "Things I want to try:\n- Make the layout easier to use\n- Keep the colors simple" }],
+    schedule: null,
     projects: [
       { id: "p1", title: "Website redesign", detail: "Plan and build a cleaner student website.", progress: 72 },
       { id: "p2", title: "Robotics build", detail: "Track design, build, and testing work.", progress: 35 },
@@ -142,6 +200,16 @@ function migrateWorkspaceData(raw: unknown): WorkspaceData {
       done: booleanOr(subtask.done, false),
     })),
     createdAt: stringOr(item.createdAt, new Date().toISOString()),
+    schoolClassId: stringOr(item.schoolClassId, ""),
+    schoolType: schoolworkType(item.schoolType),
+    schoolStatus: schoolworkStatus(item.schoolStatus)
+      ?? (schoolworkType(item.schoolType) && booleanOr(item.done, false) ? "Completed" : undefined),
+    topic: stringOr(item.topic, ""),
+    studyNotes: stringOr(item.studyNotes, ""),
+    earnedPoints: numberOrUndefined(item.earnedPoints),
+    totalPoints: numberOrUndefined(item.totalPoints),
+    gradeWeight: numberOrUndefined(item.gradeWeight),
+    relatedSchoolworkId: stringOr(item.relatedSchoolworkId, ""),
   }));
 
   const events = migrateArray(raw.events, [], (item) => ({
@@ -159,7 +227,19 @@ function migrateWorkspaceData(raw: unknown): WorkspaceData {
     name: stringOr(item.name, "Untitled class"),
     teacher: stringOr(item.teacher, "Not set"),
     period: stringOr(item.period, "Not set"),
+    room: stringOr(item.room, ""),
+    subject: stringOr(item.subject, ""),
+    color: stringOr(item.color, "#8f88d9"),
+    description: stringOr(item.description, ""),
+    gradeMode: classGradeMode(item.gradeMode),
+    manualGrade: numberOrUndefined(item.manualGrade),
   }));
+
+  const tasksWithClassLinks = tasks.map((task) => {
+    if (task.schoolClassId) return task;
+    const matches = classes.filter((classItem) => classItem.name === task.area);
+    return matches.length === 1 ? { ...task, schoolClassId: matches[0].id } : task;
+  });
 
   const notes = migrateArray(raw.notes, starter.notes, (item) => ({
     ...item,
@@ -205,13 +285,32 @@ function migrateWorkspaceData(raw: unknown): WorkspaceData {
       : [],
   }));
 
+  const schedule = isRecord(raw.schedule) && Array.isArray(raw.schedule.rotation) && Array.isArray(raw.schedule.schoolDays)
+    ? {
+      enabled: booleanOr(raw.schedule.enabled, false),
+      startDate: validDateOrEmpty(raw.schedule.startDate, dateKey(new Date())),
+      schoolDays: raw.schedule.schoolDays.filter((day): day is number => typeof day === "number" && Number.isInteger(day) && day >= 0 && day <= 6),
+      rotation: raw.schedule.rotation.filter((day): day is "A" | "B" => day === "A" || day === "B"),
+      periods: migrateArray(raw.schedule.periods, [], (period) => ({
+        ...period,
+        id: stringOr(period.id, `period-${cryptoId()}`),
+        label: stringOr(period.label, "Period"),
+        dayType: period.dayType === "A" || period.dayType === "B" || period.dayType === "Regular" ? period.dayType : "Regular",
+        classId: stringOr(period.classId, ""),
+        startTime: stringOr(period.startTime, ""),
+        endTime: stringOr(period.endTime, ""),
+      })),
+    }
+    : null;
+
   return {
     ...raw,
     name: stringOr(raw.name, starter.name),
-    tasks,
+    tasks: tasksWithClassLinks,
     events,
     classes,
     notes,
+    schedule,
     projects,
     awards,
     goals,
