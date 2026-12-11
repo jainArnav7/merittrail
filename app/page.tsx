@@ -49,7 +49,7 @@ export default function Home() {
           <a href="#how-it-works" onClick={closeMenu}>How it works</a>
           <a href="#why-merittrail" onClick={closeMenu}>Why MeritTrail</a>
         </nav>
-        <div className="nav-actions"><a className="login-link" href="#get-started">Log in</a><a className="button button-small button-dark" href="#get-started">Get started <span>↗</span></a></div>
+        <div className="nav-actions"><a className="login-link" href="/merittrail/workspace/">Open workspace</a><a className="button button-small button-dark" href="/merittrail/workspace/">Get started <span>↗</span></a></div>
       </header>
 
       <main>
@@ -58,7 +58,7 @@ export default function Home() {
             <div className="eyebrow"><span className="eyebrow-icon">✳</span> MADE FOR THE MANY SIDES OF YOU</div>
             <h1>Your journey,<br /><span>all in one place.</span></h1>
             <p className="hero-description">School, plans, projects, and the things you&apos;re proud of. Keep it all together, find your next step, and make room for what matters.</p>
-            <div className="hero-actions"><a className="button button-dark" href="#get-started">Explore MeritTrail <span>↗</span></a><a className="text-link" href="#features">See what you can do <span>↓</span></a></div>
+            <div className="hero-actions"><a className="button button-dark" href="/merittrail/workspace/">Explore MeritTrail <span>↗</span></a><a className="text-link" href="#features">See what you can do <span>↓</span></a></div>
             <div className="hero-note"><span className="avatar-stack"><i>A</i><i>M</i><i>J</i></span><span>A workspace that grows with you.</span></div>
           </div>
 
@@ -125,7 +125,7 @@ export default function Home() {
           <div className="why-points"><div><span className="why-symbol">⌘</span><h3>One connected workspace</h3><p>Your school tasks, project plans, notes, and files can live together instead of getting lost across different apps.</p></div><div><span className="why-symbol">♡</span><h3>Your space, your rules</h3><p>Keep things private, choose what matters, and make your dashboard feel right for you.</p></div><div><span className="why-symbol">↗</span><h3>Progress without pressure</h3><p>No guilt trips or forced streaks. Just a clearer way to see your next step.</p></div></div>
         </section>
 
-        <section className="cta-section" id="get-started"><div className="cta-spark">✳</div><div className="eyebrow">YOUR NEXT CHAPTER STARTS HERE</div><h2>There&apos;s a place for<br /><span>everything you&apos;re becoming.</span></h2><p>MeritTrail is being built one step at a time.</p><a className="button button-dark" href="https://github.com/jainArnav7/merittrail" target="_blank" rel="noreferrer">Follow the project <span>↗</span></a><small>Sign-up will open here when accounts are ready.</small></section>
+        <section className="cta-section" id="get-started"><div className="cta-spark">✳</div><div className="eyebrow">YOUR NEXT CHAPTER STARTS HERE</div><h2>There&apos;s a place for<br /><span>everything you&apos;re becoming.</span></h2><p>MeritTrail is being built one step at a time.</p><a className="button button-dark" href="/merittrail/workspace/">Open the demo workspace <span>↗</span></a><small>This is a local demo. Accounts and cloud sync are coming later.</small></section>
       </main>
 
       <footer className="footer"><a className="brand" href="#"><span className="brand-mark"><i /><i /><i /></span><span>merittrail</span></a><span>Your journey, all in one place.</span><span>Made for the many sides of you. <b>© 2026 MeritTrail</b></span></footer>
