@@ -8,13 +8,25 @@ import {
   writeWorkspaceData,
   type WorkspaceData,
   type Task,
+  type TaskPriority,
+  type PersonalEvent,
 } from "./storage";
 import "./workspace.css";
 
 type Tab = "overview" | "planner" | "calendar" | "school" | "notes" | "projects" | "goals" | "habits" | "achievements" | "portfolio" | "inbox" | "settings";
-type Toast = { message: string; type: "success" | "warning" | "error" };
+type Toast = { message: string; type: "success" | "warning" | "error"; action?: { label: string; run: () => void } };
+type CalendarView = "month" | "week" | "day";
 const dateKey = (date: Date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 const today = () => dateKey(new Date());
+const localDate = (key: string) => {
+  const [year, month, day] = key.split("-").map(Number);
+  return new Date(year, month - 1, day, 12);
+};
+const startOfWeek = (date: Date) => {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12);
+  start.setDate(start.getDate() - start.getDay());
+  return start;
+};
 const id = () => Math.random().toString(36).slice(2, 10);
 const starter = createStarterData();
 const nav: { id: Tab; label: string; icon: string }[] = [
@@ -30,10 +42,17 @@ export default function WorkspacePage() {
   const [tab, setTab] = useState<Tab>("overview");
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState("");
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
   const [month, setMonth] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [picked, setPicked] = useState(today());
-  const [filter, setFilter] = useState("All");
+  const [calendarView, setCalendarView] = useState<CalendarView>("month");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [priorityFilter, setPriorityFilter] = useState("All");
+  const [areaFilter, setAreaFilter] = useState("All");
+  const [dueFilter, setDueFilter] = useState("Any");
+  const [sortOrder, setSortOrder] = useState("Due date");
   const [toast, setToast] = useState<Toast | null>(null);
   const [toastExiting, setToastExiting] = useState(false);
   const [canWrite, setCanWrite] = useState(true);
@@ -73,53 +92,219 @@ export default function WorkspacePage() {
   const tasksToday = data.tasks.filter((task) => task.date === today());
   const completed = data.tasks.filter((task) => task.done).length;
   const open = data.tasks.filter((task) => !task.done);
-  const visibleTasks = useMemo(() => data.tasks.filter((task) => {
-    const matchesFilter = filter === "All" || (filter === "To do" ? !task.done : task.done);
+  const filteredTasks = useMemo(() => data.tasks.filter((task) => {
+    const matchesStatus = statusFilter === "All" || (statusFilter === "Open" ? !task.done : task.done);
+    const matchesPriority = priorityFilter === "All" || task.priority === priorityFilter;
+    const matchesArea = areaFilter === "All" || task.area === areaFilter;
+    const matchesDue = dueFilter === "Any"
+      || (dueFilter === "Overdue" && !task.done && Boolean(task.date) && task.date < today())
+      || (dueFilter === "Today" && task.date === today())
+      || (dueFilter === "Upcoming" && !task.done && Boolean(task.date) && task.date > today())
+      || (dueFilter === "No date" && !task.date);
     const term = search.toLowerCase();
-    const matchesSearch = !term || (task.title + " " + task.area).toLowerCase().includes(term);
-    return matchesFilter && matchesSearch;
-  }), [data.tasks, filter, search]);
+    const matchesSearch = !term || (task.title + " " + task.area + " " + task.description + " " + task.subtasks.map((subtask) => subtask.title).join(" ")).toLowerCase().includes(term);
+    return matchesStatus && matchesPriority && matchesArea && matchesDue && matchesSearch;
+  }), [data.tasks, statusFilter, priorityFilter, areaFilter, dueFilter, search]);
+  const visibleTasks = useMemo(() => [...filteredTasks].sort((a, b) => {
+    if (sortOrder === "Priority") {
+      const priorityRank: Record<TaskPriority, number> = { High: 0, Medium: 1, Low: 2 };
+      return priorityRank[a.priority] - priorityRank[b.priority] || a.title.localeCompare(b.title);
+    }
+    if (sortOrder === "Recently created") return b.createdAt.localeCompare(a.createdAt);
+    return (a.date || "9999-99-99").localeCompare(b.date || "9999-99-99");
+  }), [filteredTasks, sortOrder]);
   const monthDays = useMemo(() => {
     const first = new Date(month.getFullYear(), month.getMonth(), 1);
     const start = new Date(first);
     start.setDate(1 - first.getDay());
     return Array.from({ length: 42 }, (_, i) => { const day = new Date(start); day.setDate(start.getDate() + i); return day; });
   }, [month]);
-  const pickedTasks = data.tasks.filter((task) => task.date === picked);
+  const weekDays = useMemo(() => {
+    const start = startOfWeek(localDate(picked));
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(start);
+      date.setDate(start.getDate() + index);
+      return date;
+    });
+  }, [picked]);
+  const calendarItems = useMemo(() => [
+    ...data.tasks.filter((task) => task.date).map((task) => ({ type: "task" as const, id: task.id, title: task.title, date: task.date, task })),
+    ...data.events.filter((event) => event.date).map((event) => ({ type: "event" as const, id: event.id, title: event.title, date: event.date, event })),
+  ], [data.tasks, data.events]);
+  const pickedItems = calendarItems.filter((item) => item.date === picked);
+  const overdueCount = data.tasks.filter((task) => !task.done && task.date && task.date < today()).length;
+  const upcomingCount = data.tasks.filter((task) => !task.done && task.date > today()).length;
+  const calendarTitle = calendarView === "month"
+    ? month.toLocaleDateString(undefined, { month: "long", year: "numeric" })
+    : calendarView === "day"
+      ? localDate(picked).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })
+      : `${weekDays[0].toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${weekDays[6].toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`;
   const heading = nav.find((item) => item.id === tab)?.label || "Settings";
   const greeting = new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening";
 
   function showModal(kind: string, defaults: Record<string, string> = {}) {
-    setForm({ date: picked || today(), priority: "Normal", progress: "0", ...defaults });
+    setEditingTaskId(null);
+    setEditingEventId(null);
+    setForm({ date: picked || today(), priority: "Medium", progress: "0", ...defaults });
     setModal(kind);
   }
-  function showToast(message: string, type: Toast["type"]) {
-    setToast({ message, type });
+  function openTaskModal(task?: Task, defaults: Record<string, string> = {}) {
+    setEditingTaskId(task?.id ?? null);
+    setEditingEventId(null);
+    setForm({
+      title: task?.title ?? "",
+      area: task?.area ?? "Personal",
+      date: task?.date ?? defaults.date ?? picked,
+      priority: task?.priority ?? "Medium",
+      description: task?.description ?? "",
+      subtasks: task?.subtasks.map((subtask) => subtask.title).join("\n") ?? "",
+    });
+    setModal("task");
+  }
+  function openEventModal(event?: PersonalEvent) {
+    setEditingTaskId(null);
+    setEditingEventId(event?.id ?? null);
+    setForm({
+      title: event?.title ?? "",
+      description: event?.description ?? "",
+      date: event?.date ?? picked,
+    });
+    setModal("event");
+  }
+  function closeModal() {
+    setModal("");
+    setEditingTaskId(null);
+    setEditingEventId(null);
+  }
+  function showToast(message: string, type: Toast["type"], action?: Toast["action"]) {
+    setToast({ message, type, action });
   }
   function changeForm(key: string, value: string) { setForm((old) => ({ ...old, [key]: value })); }
   function saveForm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const newId = id();
-    if (modal === "task") setData((old) => ({ ...old, tasks: [{ id: newId, title: form.title, area: form.area || "Personal", date: form.date || today(), priority: form.priority || "Normal", done: false }, ...old.tasks] }));
+    if (!form.title?.trim()) {
+      showToast("Add a name before saving.", "warning");
+      return;
+    }
+    if (modal === "task") {
+      const existing = data.tasks.find((task) => task.id === editingTaskId);
+      const existingSubtasks = existing?.subtasks ?? [];
+      const subtasks = (form.subtasks ?? "")
+        .split("\n")
+        .map((title) => title.trim())
+        .filter(Boolean)
+        .map((title) => existingSubtasks.find((subtask) => subtask.title === title) ?? { id: id(), title, done: false });
+      const updatedTask: Task = {
+        ...(existing ?? {}),
+        id: existing?.id ?? newId,
+        title: form.title.trim(),
+        area: form.area || "Personal",
+        date: form.date || "",
+        priority: (form.priority as TaskPriority) || "Medium",
+        done: existing?.done ?? false,
+        description: form.description || "",
+        subtasks,
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+      };
+      setData((old) => ({
+        ...old,
+        tasks: existing
+          ? old.tasks.map((task) => task.id === existing.id ? updatedTask : task)
+          : [updatedTask, ...old.tasks],
+      }));
+    }
+    if (modal === "event") {
+      const existing = data.events.find((item) => item.id === editingEventId);
+      const updatedEvent: PersonalEvent = {
+        ...(existing ?? {}),
+        id: existing?.id ?? newId,
+        title: form.title.trim(),
+        description: form.description || "",
+        date: form.date || picked,
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+      };
+      setData((old) => ({
+        ...old,
+        events: existing
+          ? old.events.map((item) => item.id === existing.id ? updatedEvent : item)
+          : [updatedEvent, ...old.events],
+      }));
+    }
     if (modal === "class") setData((old) => ({ ...old, classes: [...old.classes, { id: newId, name: form.title, teacher: form.teacher || "Not set", period: form.period || "Not set" }] }));
     if (modal === "note") setData((old) => ({ ...old, notes: [{ id: newId, title: form.title, body: form.body || "" }, ...old.notes] }));
     if (modal === "project") setData((old) => ({ ...old, projects: [...old.projects, { id: newId, title: form.title, detail: form.detail || "", progress: Number(form.progress) || 0 }] }));
     if (modal === "achievement") setData((old) => ({ ...old, awards: [{ id: newId, title: form.title, detail: form.detail || "", date: form.date || today() }, ...old.awards] }));
     if (modal === "goal") setData((old) => ({ ...old, goals: [{ id: newId, title: form.title, detail: form.detail || "", target: form.date || today(), done: false }, ...old.goals] }));
     if (modal === "habit") setData((old) => ({ ...old, habits: [{ id: newId, title: form.title, detail: form.detail || "", days: [] }, ...old.habits] }));
-    setModal("");
+    closeModal();
     showToast("Saved in this browser.", "success");
   }
   function toggleTask(taskId: string) { setData((old) => ({ ...old, tasks: old.tasks.map((task) => task.id === taskId ? { ...task, done: !task.done } : task) })); }
-  function deleteTask(taskId: string) { setData((old) => ({ ...old, tasks: old.tasks.filter((task) => task.id !== taskId) })); }
+  function toggleSubtask(taskId: string, subtaskId: string) {
+    setData((old) => ({
+      ...old,
+      tasks: old.tasks.map((task) => task.id === taskId
+        ? { ...task, subtasks: task.subtasks.map((subtask) => subtask.id === subtaskId ? { ...subtask, done: !subtask.done } : subtask) }
+        : task),
+    }));
+  }
+  function deleteTask(taskId: string) {
+    const index = data.tasks.findIndex((task) => task.id === taskId);
+    const deleted = data.tasks[index];
+    if (!deleted) return;
+    setData((old) => ({ ...old, tasks: old.tasks.filter((task) => task.id !== taskId) }));
+    showToast("Task deleted.", "success", {
+      label: "Undo",
+      run: () => setData((old) => old.tasks.some((task) => task.id === deleted.id)
+        ? old
+        : { ...old, tasks: [...old.tasks.slice(0, Math.min(index, old.tasks.length)), deleted, ...old.tasks.slice(Math.min(index, old.tasks.length))] }),
+    });
+  }
+  function deleteEvent(eventId: string) {
+    setData((old) => ({ ...old, events: old.events.filter((item) => item.id !== eventId) }));
+    showToast("Personal event deleted.", "success");
+  }
+  function navigateCalendar(direction: -1 | 1) {
+    if (calendarView === "month") {
+      const nextMonth = new Date(month.getFullYear(), month.getMonth() + direction, 1);
+      setMonth(nextMonth);
+      const selectedDate = localDate(picked);
+      if (selectedDate.getMonth() !== nextMonth.getMonth() || selectedDate.getFullYear() !== nextMonth.getFullYear()) {
+        setPicked(dateKey(nextMonth));
+      }
+      return;
+    }
+    const nextDate = localDate(picked);
+    nextDate.setDate(nextDate.getDate() + direction * (calendarView === "week" ? 7 : 1));
+    setPicked(dateKey(nextDate));
+    setMonth(new Date(nextDate.getFullYear(), nextDate.getMonth(), 1));
+  }
+  function goToToday() {
+    const current = new Date();
+    setPicked(today());
+    setMonth(new Date(current.getFullYear(), current.getMonth(), 1));
+  }
   function empty(title: string, detail: string) { return <div className="empty"><span>✳</span><b>{title}</b><p>{detail}</p></div>; }
-  function taskRow(task: Task, withDate = false) {
-    return <div className={"task-row " + (task.done ? "done" : "")} key={task.id}>
-      <button className="task-check" onClick={() => toggleTask(task.id)} aria-label="Toggle task">{task.done ? "✓" : ""}</button>
-      <span className="task-title"><b>{task.title}</b><small>{task.area}</small></span>
-      {withDate && <span className="task-date">{new Date(task.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>}
+  function taskRow(task: Task, withDate = false, showDetails = false) {
+    const row = <div className={"task-row " + (task.done ? "done" : "")}>
+      <button className="task-check" onClick={() => toggleTask(task.id)} aria-label={task.done ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`}>{task.done ? "✓" : ""}</button>
+      <button className="task-title" onClick={() => openTaskModal(task)} aria-label={`Edit ${task.title}`}><b>{task.title}</b><small>{task.area}</small></button>
+      {withDate && <span className="task-date">{task.date ? localDate(task.date).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "No due date"}</span>}
       <span className={"priority " + task.priority.toLowerCase()}>{task.priority}</span>
-      <button className="delete-small" onClick={() => deleteTask(task.id)} aria-label="Delete task">×</button>
+      <button className="task-edit-small" onClick={() => openTaskModal(task)} aria-label={`Edit ${task.title}`}>Edit</button>
+      <button className="delete-small" onClick={() => deleteTask(task.id)} aria-label={`Delete ${task.title}`}>×</button>
+    </div>;
+    if (!showDetails) return <div className="mt-task-item" key={task.id}>{row}</div>;
+    return <div className="mt-task-item detailed" key={task.id}>
+      {row}
+      {(task.description || task.subtasks.length > 0) && <div className="mt-task-details">
+        {task.description && <p>{task.description}</p>}
+        {task.subtasks.map((subtask) => <label key={subtask.id} className={subtask.done ? "done" : ""}>
+          <input type="checkbox" checked={subtask.done} onChange={() => toggleSubtask(task.id, subtask.id)} />
+          <span>{subtask.title}</span>
+        </label>)}
+      </div>}
     </div>;
   }
 
@@ -137,6 +322,7 @@ export default function WorkspacePage() {
         <div className="mt-demo"><b>You&apos;re exploring a sample workspace.</b> Changes save in this browser only. Accounts and cloud sync are not connected yet.</div>
         {toast && <div className={`mt-toast ${toast.type} ${toastExiting ? "exiting" : ""}`} role={toast.type === "success" ? "status" : "alert"} aria-live={toast.type === "success" ? "polite" : "assertive"}>
           <span>{toast.message}</span>
+          {toast.action && <button type="button" className="mt-toast-action" onClick={() => { toast.action?.run(); setToast(null); }}>{toast.action.label}</button>}
           <button type="button" onClick={() => setToast(null)} aria-label="Dismiss notification">×</button>
         </div>}
 
@@ -167,9 +353,82 @@ export default function WorkspacePage() {
           </div>
         </>}
 
-        {tab === "planner" && <><div className="mt-heading"><div><span className="mt-eyebrow">MAKE A PLAN</span><h1>Your planner</h1><p>Keep track of what needs to get done.</p></div><button className="mt-primary" onClick={() => showModal("task")}>＋ New task</button></div><section className="mt-panel mt-planner"><div className="mt-filters">{["All", "To do", "Completed"].map((f) => <button key={f} className={filter === f ? "active" : ""} onClick={() => setFilter(f)}>{f}</button>)}<small>{visibleTasks.length} tasks</small></div>{visibleTasks.length ? visibleTasks.sort((a, b) => a.date.localeCompare(b.date)).map((task) => taskRow(task, true)) : empty("No tasks here", "Add a task or change the filter.")}</section></>}
+        {tab === "planner" && <>
+          <div className="mt-heading">
+            <div><span className="mt-eyebrow">MAKE A PLAN</span><h1>Your planner</h1><p>Keep track of what needs to get done.</p></div>
+            <button className="mt-primary" onClick={() => openTaskModal()}>＋ New task</button>
+          </div>
+          <div className="mt-planner-summary">
+            <span><b>{overdueCount}</b> overdue</span><span><b>{upcomingCount}</b> upcoming</span><span><b>{completed}</b> completed</span>
+          </div>
+          <section className="mt-panel mt-planner">
+            <div className="mt-filters" role="group" aria-label="Filter tasks by status">
+              {["All", "Open", "Completed"].map((status) => <button key={status} className={statusFilter === status ? "active" : ""} onClick={() => setStatusFilter(status)}>{status}</button>)}
+              <small>{visibleTasks.length} tasks</small>
+            </div>
+            <div className="mt-planner-controls">
+              <label>Priority<select aria-label="Filter by priority" value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value)}><option>All</option><option>Low</option><option>Medium</option><option>High</option></select></label>
+              <label>Class or area<select aria-label="Filter by class or area" value={areaFilter} onChange={(event) => setAreaFilter(event.target.value)}><option>All</option>{Array.from(new Set(["Personal", ...data.classes.map((item) => item.name), ...data.tasks.map((task) => task.area)])).filter((area) => area !== "All").map((area) => <option key={area}>{area}</option>)}</select></label>
+              <label>Due date<select aria-label="Filter by due date" value={dueFilter} onChange={(event) => setDueFilter(event.target.value)}><option>Any</option><option>Overdue</option><option>Today</option><option>Upcoming</option><option>No date</option></select></label>
+              <label>Sort by<select aria-label="Sort tasks" value={sortOrder} onChange={(event) => setSortOrder(event.target.value)}><option>Due date</option><option>Priority</option><option>Recently created</option></select></label>
+            </div>
+            <div className="mt-task-list">
+              {visibleTasks.length ? visibleTasks.map((task) => taskRow(task, true, true)) : empty("No tasks here", "Add a task or change the filters.")}
+            </div>
+          </section>
+        </>}
 
-        {tab === "calendar" && <><div className="mt-heading"><div><span className="mt-eyebrow">SEE THE BIG PICTURE</span><h1>Your calendar</h1><p>Pick a day to see what&apos;s planned.</p></div><button className="mt-primary" onClick={() => showModal("task", { date: picked })}>＋ Add task</button></div><div className="mt-calendar-layout"><section className="mt-panel"><div className="mt-calendar-head"><button onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>←</button><h2>{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2><button onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>→</button></div><div className="mt-calendar">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <b key={day}>{day}</b>)}{monthDays.map((day) => { const key = dateKey(day); const count = data.tasks.filter((task) => task.date === key).length; return <button key={key} className={(day.getMonth() !== month.getMonth() ? "outside " : "") + (picked === key ? "picked " : "") + (key === today() ? "today" : "")} onClick={() => setPicked(key)}><span>{day.getDate()}</span>{count > 0 && <i>{count}</i>}</button>; })}</div></section><section className="mt-panel"><span className="mt-eyebrow">SELECTED DAY</span><h2 className="mt-selected-date">{new Date(picked + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</h2>{pickedTasks.length ? pickedTasks.map((task) => taskRow(task)) : empty("Nothing planned", "This day is clear for now.")}<button className="mt-add-inline" onClick={() => showModal("task", { date: picked })}>＋ Add to this day</button></section></div></>}
+        {tab === "calendar" && <>
+          <div className="mt-heading">
+            <div><span className="mt-eyebrow">SEE THE BIG PICTURE</span><h1>Your calendar</h1><p>Tasks and personal events, together in one place.</p></div>
+            <div className="mt-calendar-actions"><button className="mt-secondary" onClick={() => openEventModal()}>＋ Add event</button><button className="mt-primary" onClick={() => openTaskModal(undefined, { date: picked })}>＋ Add task</button></div>
+          </div>
+          <div className="mt-calendar-layout">
+            <section className="mt-panel">
+              <div className="mt-calendar-head">
+                <div className="mt-calendar-nav"><button aria-label="Previous period" onClick={() => navigateCalendar(-1)}>←</button><button className="mt-today-button" onClick={goToToday}>Today</button><button aria-label="Next period" onClick={() => navigateCalendar(1)}>→</button></div>
+                <h2>{calendarTitle}</h2>
+                <div className="mt-view-switch" role="group" aria-label="Calendar view">
+                  {(["month", "week", "day"] as CalendarView[]).map((view) => <button key={view} className={calendarView === view ? "active" : ""} onClick={() => setCalendarView(view)}>{view[0].toUpperCase() + view.slice(1)}</button>)}
+                </div>
+              </div>
+              {calendarView === "month" && <div className="mt-calendar">
+                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <b key={day}>{day}</b>)}
+                {monthDays.map((day) => {
+                  const key = dateKey(day);
+                  const count = calendarItems.filter((item) => item.date === key).length;
+                  return <button key={key} className={(day.getMonth() !== month.getMonth() ? "outside " : "") + (picked === key ? "picked " : "") + (key === today() ? "today" : "")} onClick={() => setPicked(key)}>
+                    <span>{day.getDate()}</span>{count > 0 && <i aria-label={`${count} scheduled item${count === 1 ? "" : "s"}`}>{count}</i>}
+                  </button>;
+                })}
+              </div>}
+              {calendarView === "week" && <div className="mt-week-grid">
+                {weekDays.map((day) => {
+                  const key = dateKey(day);
+                  const items = calendarItems.filter((item) => item.date === key);
+                  return <button key={key} className={picked === key ? "picked" : ""} onClick={() => setPicked(key)}>
+                    <small>{day.toLocaleDateString(undefined, { weekday: "short" })}</small><b>{day.getDate()}</b>
+                    {items.length > 0 && <span>{items.length} item{items.length === 1 ? "" : "s"}</span>}
+                    {items.slice(0, 3).map((item) => <i key={`${item.type}-${item.id}`} className={item.type}>{item.title}</i>)}
+                  </button>;
+                })}
+              </div>}
+              {calendarView === "day" && <div className="mt-day-view"><b>{localDate(picked).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</b>{pickedItems.length ? pickedItems.map((item) => <div key={`${item.type}-${item.id}`} className={"mt-calendar-day-item " + item.type}><span>{item.type === "task" ? "Task" : "Event"}</span><b>{item.title}</b></div>) : empty("Nothing planned", "This day is clear for now.")}</div>}
+            </section>
+            <section className="mt-panel mt-agenda">
+              <span className="mt-eyebrow">SELECTED DAY</span>
+              <h2 className="mt-selected-date">{localDate(picked).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</h2>
+              {pickedItems.length ? pickedItems.map((item) => item.type === "task"
+                ? taskRow(item.task, false, true)
+                : <div className="mt-event-row" key={item.event.id}>
+                  <div><span>Personal event</span><b>{item.event.title}</b>{item.event.description && <small>{item.event.description}</small>}</div>
+                  <button onClick={() => openEventModal(item.event)}>Edit</button><button className="delete-small" aria-label={`Delete ${item.event.title}`} onClick={() => deleteEvent(item.event.id)}>×</button>
+                </div>)
+                : empty("Nothing planned", "This day is clear for now.")}
+              <div className="mt-agenda-actions"><button className="mt-add-inline" onClick={() => openTaskModal(undefined, { date: picked })}>＋ Add task</button><button className="mt-add-inline" onClick={() => openEventModal()}>＋ Add event</button></div>
+            </section>
+          </div>
+        </>}
 
         {tab === "school" && <><div className="mt-heading"><div><span className="mt-eyebrow">YOUR SCHOOL SPACE</span><h1>Your classes</h1><p>Keep the details for each class together.</p></div><button className="mt-primary" onClick={() => showModal("class")}>＋ Add class</button></div><div className="mt-cards">{data.classes.map((item, i) => <article className="mt-panel mt-class-card" key={item.id}><i className={"class-band band-" + (i % 4)} /><div className="mt-class-letter">{item.name.slice(0, 1)}</div><h2>{item.name}</h2><p>{item.teacher}</p><small>{item.period}</small><div className="mt-card-foot"><span>{data.tasks.filter((task) => task.area === item.name && !task.done).length} open tasks</span><button onClick={() => showModal("task", { area: item.name })}>＋ Add task</button></div></article>)}{!data.classes.length && empty("No classes yet", "Add your first class.")}</div></>}
 
@@ -192,15 +451,16 @@ export default function WorkspacePage() {
       </div>
     </main>
 
-    {modal && <div className="mt-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setModal(""); }}><form className="mt-modal" onSubmit={saveForm}><div className="mt-modal-head"><div><span className="mt-eyebrow">ADD TO YOUR WORKSPACE</span><h2>{modal === "task" ? "New task" : modal === "class" ? "New class" : modal === "note" ? "New note" : modal === "project" ? "New project" : modal === "goal" ? "New goal" : modal === "habit" ? "New habit" : "New achievement"}</h2></div><button type="button" onClick={() => setModal("")}>×</button></div>
-      <label>{modal === "task" ? "Task name" : modal === "class" ? "Class name" : modal === "note" ? "Note title" : modal === "project" ? "Project name" : modal === "goal" ? "Goal name" : modal === "habit" ? "Habit name" : "Achievement name"}<input required autoFocus value={form.title || ""} onChange={(e) => changeForm("title", e.target.value)} placeholder="Give it a name..." /></label>
-      {modal === "task" && <><label>Class or area<input value={form.area || ""} onChange={(e) => changeForm("area", e.target.value)} placeholder="e.g. Chemistry or Personal" list="mt-classes" /><datalist id="mt-classes">{data.classes.map((c) => <option key={c.id} value={c.name} />)}</datalist></label><div className="mt-two"><label>Due date<input type="date" value={form.date || today()} onChange={(e) => changeForm("date", e.target.value)} /></label><label>Priority<select value={form.priority || "Normal"} onChange={(e) => changeForm("priority", e.target.value)}><option>Low</option><option>Normal</option><option>High</option></select></label></div></>}
+    {modal && <div className="mt-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) closeModal(); }}><form className="mt-modal" onSubmit={saveForm}><div className="mt-modal-head"><div><span className="mt-eyebrow">{editingTaskId || editingEventId ? "UPDATE YOUR WORKSPACE" : "ADD TO YOUR WORKSPACE"}</span><h2>{modal === "task" ? (editingTaskId ? "Edit task" : "New task") : modal === "event" ? (editingEventId ? "Edit event" : "New personal event") : modal === "class" ? "New class" : modal === "note" ? "New note" : modal === "project" ? "New project" : modal === "goal" ? "New goal" : modal === "habit" ? "New habit" : "New achievement"}</h2></div><button type="button" onClick={closeModal} aria-label="Close dialog">×</button></div>
+      <label>{modal === "task" ? "Task name" : modal === "event" ? "Event name" : modal === "class" ? "Class name" : modal === "note" ? "Note title" : modal === "project" ? "Project name" : modal === "goal" ? "Goal name" : modal === "habit" ? "Habit name" : "Achievement name"}<input required autoFocus value={form.title || ""} onChange={(e) => changeForm("title", e.target.value)} placeholder="Give it a name..." /></label>
+      {modal === "task" && <><label>Class or area<input value={form.area || ""} onChange={(e) => changeForm("area", e.target.value)} placeholder="e.g. Chemistry or Personal" list="mt-classes" /><datalist id="mt-classes">{data.classes.map((c) => <option key={c.id} value={c.name} />)}</datalist></label><div className="mt-two"><label>Due date<input type="date" value={form.date || ""} onChange={(e) => changeForm("date", e.target.value)} /></label><label>Priority<select value={form.priority || "Medium"} onChange={(e) => changeForm("priority", e.target.value)}><option>Low</option><option>Medium</option><option>High</option></select></label></div><label>Description<textarea rows={3} value={form.description || ""} onChange={(e) => changeForm("description", e.target.value)} placeholder="Add helpful details..." /></label><label>Subtasks <small>One step per line</small><textarea rows={3} value={form.subtasks || ""} onChange={(e) => changeForm("subtasks", e.target.value)} placeholder={"Gather materials\nReview the notes"} /></label></>}
+      {modal === "event" && <><label>Date<input required type="date" value={form.date || ""} onChange={(e) => changeForm("date", e.target.value)} /></label><label>Description<textarea rows={3} value={form.description || ""} onChange={(e) => changeForm("description", e.target.value)} placeholder="Optional details..." /></label></>}
       {modal === "class" && <><label>Teacher<input value={form.teacher || ""} onChange={(e) => changeForm("teacher", e.target.value)} placeholder="Teacher name" /></label><label>Period<input value={form.period || ""} onChange={(e) => changeForm("period", e.target.value)} placeholder="e.g. 2nd period" /></label></>}
       {modal === "note" && <label>Note<textarea rows={5} value={form.body || ""} onChange={(e) => changeForm("body", e.target.value)} placeholder="Write something down..." /></label>}
       {modal === "project" && <><label>Description<input value={form.detail || ""} onChange={(e) => changeForm("detail", e.target.value)} placeholder="What are you working on?" /></label><label>Starting progress: {form.progress || "0"}%<input type="range" min="0" max="100" step="5" value={form.progress || "0"} onChange={(e) => changeForm("progress", e.target.value)} /></label></>}
       {modal === "achievement" && <><label>Details<textarea rows={3} value={form.detail || ""} onChange={(e) => changeForm("detail", e.target.value)} placeholder="What did you accomplish?" /></label><label>Date<input type="date" value={form.date || today()} onChange={(e) => changeForm("date", e.target.value)} /></label></>}
       {(modal === "goal" || modal === "habit") && <><label>Description<textarea rows={3} value={form.detail || ""} onChange={(e) => changeForm("detail", e.target.value)} placeholder="What does this mean to you?" /></label>{modal === "goal" && <label>Target date<input type="date" value={form.date || today()} onChange={(e) => changeForm("date", e.target.value)} /></label>}</>}
-      <div className="mt-modal-actions"><button type="button" className="mt-secondary" onClick={() => setModal("")}>Cancel</button><button className="mt-primary" type="submit">Save</button></div>
+      <div className="mt-modal-actions"><button type="button" className="mt-secondary" onClick={closeModal}>Cancel</button><button className="mt-primary" type="submit">Save</button></div>
     </form></div>}
   </div>;
 }

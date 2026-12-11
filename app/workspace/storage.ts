@@ -1,10 +1,31 @@
 "use client";
 
 export const WORKSPACE_STORAGE_KEY = "merittrail-workspace-v1";
-export const WORKSPACE_DATA_VERSION = 1;
+export const WORKSPACE_DATA_VERSION = 2;
 export const LEGACY_STORAGE_BACKUP_KEY = "merittrail-workspace-v1-legacy-backup";
 
-export type Task = { id: string; title: string; area: string; date: string; priority: string; done: boolean; [key: string]: unknown };
+export type TaskPriority = "Low" | "Medium" | "High";
+export type Subtask = { id: string; title: string; done: boolean };
+export type Task = {
+  id: string;
+  title: string;
+  area: string;
+  date: string;
+  priority: TaskPriority;
+  done: boolean;
+  description: string;
+  subtasks: Subtask[];
+  createdAt: string;
+  [key: string]: unknown;
+};
+export type PersonalEvent = {
+  id: string;
+  title: string;
+  description: string;
+  date: string;
+  createdAt: string;
+  [key: string]: unknown;
+};
 export type ClassItem = { id: string; name: string; teacher: string; period: string; [key: string]: unknown };
 export type Note = { id: string; title: string; body: string; [key: string]: unknown };
 export type Project = { id: string; title: string; detail: string; progress: number; [key: string]: unknown };
@@ -14,6 +35,7 @@ export type Habit = { id: string; title: string; detail: string; days: string[];
 export type WorkspaceData = {
   name: string;
   tasks: Task[];
+  events: PersonalEvent[];
   classes: ClassItem[];
   notes: Note[];
   projects: Project[];
@@ -52,17 +74,31 @@ const stringOr = (value: unknown, fallback: string) =>
 const booleanOr = (value: unknown, fallback: boolean) =>
   typeof value === "boolean" ? value : fallback;
 
+function validDateOrEmpty(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  if (value === "") return "";
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00`))
+    ? value
+    : fallback;
+}
+
+function taskPriority(value: unknown): TaskPriority {
+  if (value === "Low" || value === "Medium" || value === "High") return value;
+  return "Medium";
+}
+
 export function createStarterData(): WorkspaceData {
   const today = dateKey(new Date());
 
   return {
     name: "Alex",
     tasks: [
-      { id: "t1", title: "Review biology notes", area: "Biology", date: today, priority: "Normal", done: true },
-      { id: "t2", title: "Finish history outline", area: "History", date: today, priority: "High", done: false },
-      { id: "t3", title: "Work on science project", area: "Science", date: today, priority: "Normal", done: false },
-      { id: "t4", title: "Read for 20 minutes", area: "Personal", date: today, priority: "Low", done: false },
+      { id: "t1", title: "Review biology notes", area: "Biology", date: today, priority: "Medium", done: true, description: "", subtasks: [], createdAt: new Date().toISOString() },
+      { id: "t2", title: "Finish history outline", area: "History", date: today, priority: "High", done: false, description: "", subtasks: [], createdAt: new Date().toISOString() },
+      { id: "t3", title: "Work on science project", area: "Science", date: today, priority: "Medium", done: false, description: "", subtasks: [], createdAt: new Date().toISOString() },
+      { id: "t4", title: "Read for 20 minutes", area: "Personal", date: today, priority: "Low", done: false, description: "", subtasks: [], createdAt: new Date().toISOString() },
     ],
+    events: [],
     classes: [
       { id: "c1", name: "Algebra II", teacher: "Ms. Parker", period: "1st period" },
       { id: "c2", name: "Chemistry", teacher: "Mr. Lee", period: "2nd period" },
@@ -96,9 +132,25 @@ function migrateWorkspaceData(raw: unknown): WorkspaceData {
     id: stringOr(item.id, `task-${cryptoId()}`),
     title: stringOr(item.title, "Untitled task"),
     area: stringOr(item.area, "Personal"),
-    date: stringOr(item.date, dateKey(new Date())),
-    priority: stringOr(item.priority, "Normal"),
+    date: validDateOrEmpty(item.date, dateKey(new Date())),
+    priority: taskPriority(item.priority),
     done: booleanOr(item.done, false),
+    description: stringOr(item.description, ""),
+    subtasks: migrateArray(item.subtasks, [], (subtask) => ({
+      id: stringOr(subtask.id, `subtask-${cryptoId()}`),
+      title: stringOr(subtask.title, "Untitled step"),
+      done: booleanOr(subtask.done, false),
+    })),
+    createdAt: stringOr(item.createdAt, new Date().toISOString()),
+  }));
+
+  const events = migrateArray(raw.events, [], (item) => ({
+    ...item,
+    id: stringOr(item.id, `event-${cryptoId()}`),
+    title: stringOr(item.title, "Untitled event"),
+    description: stringOr(item.description, ""),
+    date: validDateOrEmpty(item.date, dateKey(new Date())),
+    createdAt: stringOr(item.createdAt, new Date().toISOString()),
   }));
 
   const classes = migrateArray(raw.classes, starter.classes, (item) => ({
@@ -157,6 +209,7 @@ function migrateWorkspaceData(raw: unknown): WorkspaceData {
     ...raw,
     name: stringOr(raw.name, starter.name),
     tasks,
+    events,
     classes,
     notes,
     projects,
