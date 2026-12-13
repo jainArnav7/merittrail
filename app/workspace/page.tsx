@@ -13,6 +13,8 @@ import {
 } from "./storage";
 import SchoolView from "./SchoolView";
 import { getClassGrade, getPeriodsForDate } from "./school-utils";
+import PersonalWorkspaceView from "./PersonalWorkspaceView";
+import { getHabitStreak, getProjectProgress, isHabitScheduledOn } from "./personal-utils";
 import "./workspace.css";
 
 type Tab = "overview" | "planner" | "calendar" | "school" | "notes" | "projects" | "goals" | "habits" | "achievements" | "portfolio" | "inbox" | "settings";
@@ -146,6 +148,11 @@ export default function WorkspacePage() {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3);
   const manualGrades = data.classes.filter((item) => typeof item.manualGrade === "number" && Number.isFinite(item.manualGrade)).slice(0, 3);
   const todayPeriods = getPeriodsForDate(data.schedule, today());
+  const activeProjects = data.projects.filter((project) => !project.archived && project.status !== "Completed");
+  const activeGoals = data.goals.filter((goal) => !goal.done && goal.status !== "Paused").slice(0, 3);
+  const recentAchievements = data.awards.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+  const now = new Date();
+  const todayHabits = data.habits.filter((habit) => isHabitScheduledOn(habit, now));
   const calendarTitle = calendarView === "month"
     ? month.toLocaleDateString(undefined, { month: "long", year: "numeric" })
     : calendarView === "day"
@@ -246,10 +253,6 @@ export default function WorkspacePage() {
       }));
     }
     if (modal === "note") setData((old) => ({ ...old, notes: [{ id: newId, title: form.title, body: form.body || "" }, ...old.notes] }));
-    if (modal === "project") setData((old) => ({ ...old, projects: [...old.projects, { id: newId, title: form.title, detail: form.detail || "", progress: Number(form.progress) || 0 }] }));
-    if (modal === "achievement") setData((old) => ({ ...old, awards: [{ id: newId, title: form.title, detail: form.detail || "", date: form.date || today() }, ...old.awards] }));
-    if (modal === "goal") setData((old) => ({ ...old, goals: [{ id: newId, title: form.title, detail: form.detail || "", target: form.date || today(), done: false }, ...old.goals] }));
-    if (modal === "habit") setData((old) => ({ ...old, habits: [{ id: newId, title: form.title, detail: form.detail || "", days: [] }, ...old.habits] }));
     closeModal();
     showToast("Saved in this browser.", "success");
   }
@@ -262,16 +265,35 @@ export default function WorkspacePage() {
         : task),
     }));
   }
+  function toggleHabitToday(habitId: string) {
+    const date = today();
+    setData((old) => ({
+      ...old,
+      habits: old.habits.map((habit) => habit.id === habitId
+        ? { ...habit, completedDates: habit.completedDates.includes(date)
+          ? habit.completedDates.filter((entry) => entry !== date)
+          : [...habit.completedDates, date] }
+        : habit),
+    }));
+  }
   function deleteTask(taskId: string) {
     const index = data.tasks.findIndex((task) => task.id === taskId);
     const deleted = data.tasks[index];
     if (!deleted) return;
     const linkedStudyTaskIds = data.tasks.filter((task) => task.relatedSchoolworkId === taskId).map((task) => task.id);
+    const linkedProjectIds = data.projects.filter((project) => project.taskIds.includes(taskId)).map((project) => project.id);
+    const linkedGoalIds = data.goals.filter((goal) => goal.taskIds.includes(taskId)).map((goal) => goal.id);
     setData((old) => ({
       ...old,
       tasks: old.tasks
         .filter((task) => task.id !== taskId)
         .map((task) => task.relatedSchoolworkId === taskId ? { ...task, relatedSchoolworkId: undefined } : task),
+      projects: old.projects.map((project) => linkedProjectIds.includes(project.id)
+        ? { ...project, taskIds: project.taskIds.filter((linkedId) => linkedId !== taskId) }
+        : project),
+      goals: old.goals.map((goal) => linkedGoalIds.includes(goal.id)
+        ? { ...goal, taskIds: goal.taskIds.filter((linkedId) => linkedId !== taskId) }
+        : goal),
     }));
     showToast("Task deleted.", "success", {
       label: "Undo",
@@ -284,6 +306,12 @@ export default function WorkspacePage() {
             deleted,
             ...old.tasks.slice(Math.min(index, old.tasks.length)),
           ].map((task) => linkedStudyTaskIds.includes(task.id) ? { ...task, relatedSchoolworkId: deleted.id } : task),
+          projects: old.projects.map((project) => linkedProjectIds.includes(project.id)
+            ? { ...project, taskIds: Array.from(new Set([...project.taskIds, deleted.id])) }
+            : project),
+          goals: old.goals.map((goal) => linkedGoalIds.includes(goal.id)
+            ? { ...goal, taskIds: Array.from(new Set([...goal.taskIds, deleted.id])) }
+            : goal),
         }),
     });
   }
@@ -366,9 +394,10 @@ export default function WorkspacePage() {
               {tasksToday.length ? tasksToday.map((task) => taskRow(task)) : empty("Nothing due today", "Add a task whenever something comes up.")}
               <button className="mt-add-inline" onClick={() => showModal("task")}>＋ Add another task</button>
             </section>
-            <section className="mt-panel"><PanelHead title="Coming up" sub="Your next few deadlines." action="Calendar ↗" onAction={() => setTab("calendar")} />
+            <section className="mt-panel"><PanelHead title="Coming up" sub="Upcoming tasks and project deadlines." action="Calendar ↗" onAction={() => setTab("calendar")} />
+              {data.projects.filter((project) => !project.archived && project.status !== "Completed" && project.deadline && project.deadline < today()).slice(0, 2).map((project) => <div className="mt-upcoming mt-dashboard-overdue" key={`overdue-${project.id}`}><b>Overdue</b><span>{project.title}<small>Project deadline · {project.deadline}</small></span></div>)}
               {data.tasks.filter((task) => !task.done && task.date >= today()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4).map((task) => <div className="mt-upcoming" key={task.id}><b>{new Date(task.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}</b><span>{task.title}<small>{task.area}</small></span></div>)}
-              {!data.tasks.some((task) => !task.done && task.date >= today()) && empty("You&apos;re all caught up", "New deadlines will show here.")}
+              {!data.projects.some((project) => !project.archived && project.status !== "Completed" && project.deadline && project.deadline < today()) && !data.tasks.some((task) => !task.done && task.date >= today()) && empty("You&apos;re all caught up", "New deadlines will show here.")}
             </section>
             <section className="mt-panel"><PanelHead title="Today&apos;s classes" sub={data.schedule?.enabled ? "From your optional schedule setup." : "Set up an optional schedule in School."} action="School ↗" onAction={() => setTab("school")} />
               {todayPeriods.length ? <div className="mt-class-list">{todayPeriods.slice(0, 6).map((period) => {
@@ -387,8 +416,28 @@ export default function WorkspacePage() {
               {manualGrades.map((item) => <div className="mt-upcoming" key={`manual-${item.id}`}><b>{item.manualGrade?.toFixed(1)}%</b><span>{item.name}<small>Manual class grade · entered by you</small></span></div>)}
               {!recentGrades.length && !manualGrades.length && <div className="mt-school-hint">Record points in School to see grades here.</div>}
             </section>
-            <section className="mt-panel"><PanelHead title="Project progress" sub="Keep your ideas moving." action="Projects ↗" onAction={() => setTab("projects")} />
-              {data.projects.slice(0, 3).map((project) => <div className="mt-project-progress" key={project.id}><div><b>{project.title}</b><span>{project.progress}%</span></div><div className="mt-bar"><i style={{ width: project.progress + "%" }} /></div></div>)}
+            <section className="mt-panel"><PanelHead title="Active projects" sub="A quick view of what you are working on." action="Projects ↗" onAction={() => setTab("projects")} />
+              {activeProjects.slice(0, 3).map((project) => {
+                const progress = getProjectProgress(project, data.tasks);
+                return <div className="mt-project-progress" key={project.id}><div><b>{project.title}</b><span>{progress}%{project.deadline ? ` · Due ${project.deadline}` : ""}</span></div><div className="mt-bar"><i style={{ width: `${progress}%` }} /></div></div>;
+              })}
+              {!activeProjects.length && <div className="mt-school-hint">No active projects. Start one when you are ready.</div>}
+            </section>
+            <section className="mt-panel"><PanelHead title="Goal progress" sub="Measurable steps toward your goals." action="Goals ↗" onAction={() => setTab("goals")} />
+              {activeGoals.map((goal) => {
+                const progress = goal.targetValue > 0 ? Math.min(100, Math.round(goal.currentValue / goal.targetValue * 100)) : 0;
+                return <div className="mt-project-progress" key={goal.id}><div><b>{goal.title}</b><span>{progress}%{goal.target ? ` · ${goal.target}` : ""}</span></div><div className="mt-bar"><i style={{ width: `${progress}%` }} /></div></div>;
+              })}
+              {!activeGoals.length && <div className="mt-school-hint">No active goals yet.</div>}
+            </section>
+            <section className="mt-panel"><PanelHead title="Today&apos;s habits" sub="A gentle check-in for your routine." action="Habits ↗" onAction={() => setTab("habits")} />
+              {todayHabits.slice(0, 4).map((habit) => <label className="mt-dashboard-habit" key={habit.id}><input type="checkbox" checked={habit.completedDates.includes(today())} onChange={() => toggleHabitToday(habit.id)} /><span>{habit.title}<small>{getHabitStreak(habit, now)} day streak</small></span></label>)}
+              {!todayHabits.length && <div className="mt-school-hint">No habits scheduled for today.</div>}
+              {!!todayHabits.length && <div className="mt-progress-caption"><b>{todayHabits.filter((habit) => habit.completedDates.includes(today())).length} of {todayHabits.length}</b> habits complete today</div>}
+            </section>
+            <section className="mt-panel"><PanelHead title="Recent achievements" sub="Milestones you have recorded." action="Achievements ↗" onAction={() => setTab("achievements")} />
+              {recentAchievements.map((award) => <div className="mt-upcoming" key={award.id}><b>{award.date}</b><span>{award.title}<small>{award.category}</small></span></div>)}
+              {!recentAchievements.length && <div className="mt-school-hint">Record an achievement when you earn one.</div>}
             </section>
           </div>
         </>}
@@ -474,15 +523,12 @@ export default function WorkspacePage() {
 
         {tab === "notes" && <><div className="mt-heading"><div><span className="mt-eyebrow">SAVE YOUR THOUGHTS</span><h1>Your notes</h1><p>Keep ideas and class notes close by.</p></div><button className="mt-primary" onClick={() => showModal("note")}>＋ New note</button></div><div className="mt-cards">{data.notes.map((note) => <article className="mt-panel mt-note" key={note.id}><input aria-label="Note title" value={note.title} onChange={(e) => setData((old) => ({ ...old, notes: old.notes.map((n) => n.id === note.id ? { ...n, title: e.target.value } : n) }))} />{(note.classId || note.classLabel || note.topic) && <small className="mt-note-link">{note.classId ? data.classes.find((item) => item.id === note.classId)?.name ?? note.classLabel : note.classLabel}{note.topic ? ` · ${note.topic}` : ""}</small>}<textarea aria-label="Note content" value={note.body} onChange={(e) => setData((old) => ({ ...old, notes: old.notes.map((n) => n.id === note.id ? { ...n, body: e.target.value } : n) }))} placeholder="Start writing..." /><button onClick={() => setData((old) => ({ ...old, notes: old.notes.filter((n) => n.id !== note.id) }))}>Delete note</button></article>)}{!data.notes.length && empty("A blank page", "Create a note to save an idea.")}</div></>}
 
-        {tab === "projects" && <><div className="mt-heading"><div><span className="mt-eyebrow">TURN IDEAS INTO ACTION</span><h1>Your projects</h1><p>Track the work you&apos;re building, learning, and exploring.</p></div><button className="mt-primary" onClick={() => showModal("project")}>＋ New project</button></div><div className="mt-cards">{data.projects.map((project) => <article className="mt-panel mt-project-card" key={project.id}><span className="mt-project-symbol">◇</span><h2>{project.title}</h2><p>{project.detail}</p><div className="mt-project-progress"><div><span>Progress</span><b>{project.progress}%</b></div><div className="mt-bar"><i style={{ width: project.progress + "%" }} /></div></div><div className="mt-project-buttons"><button onClick={() => setData((old) => ({ ...old, projects: old.projects.map((p) => p.id === project.id ? { ...p, progress: Math.max(0, p.progress - 10) } : p) }))}>− 10%</button><button onClick={() => setData((old) => ({ ...old, projects: old.projects.map((p) => p.id === project.id ? { ...p, progress: Math.min(100, p.progress + 10) } : p) }))}>+ 10%</button><button onClick={() => setData((old) => ({ ...old, projects: old.projects.filter((p) => p.id !== project.id) }))}>Delete</button></div></article>)}{!data.projects.length && empty("Start something new", "Add a project to track its progress.")}</div></>}
+        {["projects", "achievements", "goals", "habits"].includes(tab) && <PersonalWorkspaceView tab={tab as "projects" | "achievements" | "goals" | "habits"} data={data} setData={setData} />}
 
-        {tab === "achievements" && <><div className="mt-heading"><div><span className="mt-eyebrow">YOUR PROGRESS MATTERS</span><h1>Your achievements</h1><p>Save the things you&apos;ve worked for.</p></div><button className="mt-primary" onClick={() => showModal("achievement")}>＋ Add achievement</button></div><div className="mt-awards">{data.awards.map((award) => <article className="mt-panel mt-award" key={award.id}><span>✦</span><div><h2>{award.title}</h2><p>{award.detail}</p><small>{award.date}</small></div><button onClick={() => setData((old) => ({ ...old, awards: old.awards.filter((a) => a.id !== award.id) }))}>Remove</button></article>)}{!data.awards.length && empty("Your story starts here", "Add an award or a milestone.")}</div></>}
-
-        {tab === "goals" && <><div className="mt-heading"><div><span className="mt-eyebrow">THINK BEYOND TODAY</span><h1>Your goals</h1><p>Break big plans into small steps. Move at your own pace.</p></div><button className="mt-primary" onClick={() => showModal("goal")}>＋ New goal</button></div><div className="mt-cards">{data.goals.map((goal) => <article className="mt-panel mt-goal-card" key={goal.id}><div className="mt-goal-top"><span>◎ Goal</span><button onClick={() => setData((old) => ({ ...old, goals: old.goals.map((g) => g.id === goal.id ? { ...g, done: !g.done } : g) }))}>{goal.done ? "Reopen" : "Mark complete"}</button></div><h2>{goal.title}</h2><p>{goal.detail}</p><small>Target: {goal.target}</small><div className="mt-goal-bottom"><b>{goal.done ? "Completed" : "In progress"}</b><button onClick={() => setData((old) => ({ ...old, goals: old.goals.filter((g) => g.id !== goal.id) }))}>Delete</button></div></article>)}{!data.goals.length && empty("Start with one goal", "It can be small. You can change it anytime.")}</div></>}
-
-        {tab === "habits" && <><div className="mt-heading"><div><span className="mt-eyebrow">SMALL STEPS ADD UP</span><h1>Your habits</h1><p>Track routines without pressure or forced streaks.</p></div><button className="mt-primary" onClick={() => showModal("habit")}>＋ Add habit</button></div><div className="mt-cards">{data.habits.map((habit) => <article className="mt-panel mt-habit-card" key={habit.id}><span className="mt-project-symbol">↗</span><h2>{habit.title}</h2><p>{habit.detail}</p><div className="mt-habit-days">{["M","T","W","T","F","S","S"].map((day, i) => <button key={i} className={habit.days.includes(String(i)) ? "checked" : ""} onClick={() => setData((old) => ({ ...old, habits: old.habits.map((h) => h.id === habit.id ? { ...h, days: h.days.includes(String(i)) ? h.days.filter((d) => d !== String(i)) : [...h.days, String(i)] } : h) }))}>{day}</button>)}</div><small>{habit.days.length} of 7 days checked this week</small><button className="mt-text-action" onClick={() => setData((old) => ({ ...old, habits: old.habits.filter((h) => h.id !== habit.id) }))}>Remove habit</button></article>)}{!data.habits.length && empty("Build a routine that works for you", "Add one habit to start.")}</div></>}
-
-        {tab === "portfolio" && <><div className="mt-heading"><div><span className="mt-eyebrow">SHOW WHAT YOU HAVE MADE</span><h1>Your portfolio</h1><p>A private collection of projects and milestones. Public sharing is not enabled in this demo.</p></div><button className="mt-primary" onClick={() => setTab("projects")}>＋ Add a project</button></div><section className="mt-panel mt-portfolio-intro"><div className="mt-portfolio-avatar">{data.name.slice(0,1).toUpperCase()}</div><div><h2>{data.name || "Your name"}</h2><p>Student · Building, learning, and exploring</p><small>{data.projects.length} projects · {data.awards.length} achievements</small></div></section><div className="mt-cards mt-portfolio-grid">{data.projects.map((project) => <article className="mt-panel mt-project-card" key={project.id}><span className="mt-project-symbol">◇</span><h2>{project.title}</h2><p>{project.detail}</p><div className="mt-bar"><i style={{width: project.progress + "%"}} /></div><small>{project.progress}% complete</small></article>)}</div></>}
+        {tab === "portfolio" && <><div className="mt-heading"><div><span className="mt-eyebrow">SHOW WHAT YOU HAVE MADE</span><h1>Your portfolio</h1><p>A private collection of projects and milestones. Public sharing is not enabled in this demo.</p></div><button className="mt-primary" onClick={() => setTab("projects")}>＋ Add a project</button></div><section className="mt-panel mt-portfolio-intro"><div className="mt-portfolio-avatar">{data.name.slice(0,1).toUpperCase()}</div><div><h2>{data.name || "Your name"}</h2><p>Student · Building, learning, and exploring</p><small>{data.projects.length} projects · {data.awards.length} achievements</small></div></section><div className="mt-cards mt-portfolio-grid">{data.projects.map((project) => {
+          const progress = getProjectProgress(project, data.tasks);
+          return <article className="mt-panel mt-project-card" key={project.id}><span className="mt-project-symbol">◇</span><h2>{project.title}</h2><p>{project.detail}</p><div className="mt-bar"><i style={{ width: `${progress}%` }} /></div><small>{progress}% complete</small></article>;
+        })}</div></>}
 
         {tab === "inbox" && <><div className="mt-heading"><div><span className="mt-eyebrow">STAY IN THE LOOP</span><h1>Your inbox</h1><p>Helpful reminders from your own workspace.</p></div></div><div className="mt-panel">{data.tasks.filter((task) => !task.done && task.date <= today()).length ? data.tasks.filter((task) => !task.done && task.date <= today()).map((task) => <div className="mt-inbox-item" key={task.id}><span>!</span><div><b>{task.date < today() ? "Past due task" : "Due today"}</b><p>{task.title} · {task.area}</p></div><button onClick={() => {setTab("planner");setSearch(task.title);}}>View task</button></div>) : empty("You&apos;re all caught up", "When tasks are due, reminders will appear here.")}</div></>}
 

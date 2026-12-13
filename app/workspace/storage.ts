@@ -1,7 +1,7 @@
 "use client";
 
 export const WORKSPACE_STORAGE_KEY = "merittrail-workspace-v1";
-export const WORKSPACE_DATA_VERSION = 3;
+export const WORKSPACE_DATA_VERSION = 4;
 export const LEGACY_STORAGE_BACKUP_KEY = "merittrail-workspace-v1-legacy-backup";
 
 export type TaskPriority = "Low" | "Medium" | "High";
@@ -67,10 +67,57 @@ export type ScheduleConfig = {
   rotation: Array<"A" | "B">;
   periods: SchedulePeriod[];
 };
-export type Project = { id: string; title: string; detail: string; progress: number; [key: string]: unknown };
-export type Award = { id: string; title: string; detail: string; date: string; [key: string]: unknown };
-export type Goal = { id: string; title: string; detail: string; target: string; done: boolean; [key: string]: unknown };
-export type Habit = { id: string; title: string; detail: string; days: string[]; [key: string]: unknown };
+export type ProjectStatus = "Planning" | "Active" | "On hold" | "Completed";
+export type ProjectMilestone = { id: string; title: string; done: boolean };
+export type Project = {
+  id: string;
+  title: string;
+  detail: string;
+  progress: number;
+  startDate: string;
+  deadline: string;
+  status: ProjectStatus;
+  archived: boolean;
+  milestones: ProjectMilestone[];
+  taskIds: string[];
+  [key: string]: unknown;
+};
+export type AchievementCategory = "Academics" | "Competitions" | "Technology" | "Leadership" | "Personal milestone";
+export type Award = {
+  id: string;
+  title: string;
+  detail: string;
+  date: string;
+  category: AchievementCategory;
+  issuer: string;
+  evidenceName: string;
+  evidenceDataUrl: string;
+  [key: string]: unknown;
+};
+export type Goal = {
+  id: string;
+  title: string;
+  detail: string;
+  target: string;
+  done: boolean;
+  currentValue: number;
+  targetValue: number;
+  unit: string;
+  status: "Active" | "Completed" | "Paused";
+  projectIds: string[];
+  taskIds: string[];
+  [key: string]: unknown;
+};
+export type Habit = {
+  id: string;
+  title: string;
+  detail: string;
+  days: string[];
+  schedule: "Daily" | "Weekly";
+  scheduledDays: number[];
+  completedDates: string[];
+  [key: string]: unknown;
+};
 export type WorkspaceData = {
   name: string;
   tasks: Task[];
@@ -165,12 +212,12 @@ export function createStarterData(): WorkspaceData {
     notes: [{ id: "n1", title: "Ideas for my next project", body: "Things I want to try:\n- Make the layout easier to use\n- Keep the colors simple" }],
     schedule: null,
     projects: [
-      { id: "p1", title: "Website redesign", detail: "Plan and build a cleaner student website.", progress: 72 },
-      { id: "p2", title: "Robotics build", detail: "Track design, build, and testing work.", progress: 35 },
+      { id: "p1", title: "Website redesign", detail: "Plan and build a cleaner student website.", progress: 72, startDate: "", deadline: "", status: "Active", archived: false, milestones: [], taskIds: [] },
+      { id: "p2", title: "Robotics build", detail: "Track design, build, and testing work.", progress: 35, startDate: "", deadline: "", status: "Active", archived: false, milestones: [], taskIds: [] },
     ],
-    awards: [{ id: "a1", title: "First project milestone", detail: "Finished the first working version of a personal project.", date: today }],
-    goals: [{ id: "g1", title: "Build a personal portfolio", detail: "Collect projects and work I am proud of.", target: "2027-03-01", done: false }],
-    habits: [{ id: "h1", title: "Read for 15 minutes", detail: "A small daily reading session.", days: [] }],
+    awards: [{ id: "a1", title: "First project milestone", detail: "Finished the first working version of a personal project.", date: today, category: "Personal milestone", issuer: "", evidenceName: "", evidenceDataUrl: "" }],
+    goals: [{ id: "g1", title: "Build a personal portfolio", detail: "Collect projects and work I am proud of.", target: "2027-03-01", done: false, currentValue: 0, targetValue: 3, unit: "projects", status: "Active", projectIds: [], taskIds: [] }],
+    habits: [{ id: "h1", title: "Read for 15 minutes", detail: "A small daily reading session.", days: [], schedule: "Daily", scheduledDays: [], completedDates: [] }],
   };
 }
 
@@ -256,6 +303,18 @@ function migrateWorkspaceData(raw: unknown): WorkspaceData {
     progress: typeof item.progress === "number" && Number.isFinite(item.progress)
       ? Math.max(0, Math.min(100, item.progress))
       : 0,
+    startDate: validDateOrEmpty(item.startDate, ""),
+    deadline: validDateOrEmpty(item.deadline, ""),
+    status: item.status === "Active" || item.status === "On hold" || item.status === "Completed" || item.status === "Planning"
+      ? item.status
+      : "Active",
+    archived: booleanOr(item.archived, false),
+    milestones: migrateArray(item.milestones, [], (milestone) => ({
+      id: stringOr(milestone.id, `milestone-${cryptoId()}`),
+      title: stringOr(milestone.title, "Untitled milestone"),
+      done: booleanOr(milestone.done, false),
+    })),
+    taskIds: Array.isArray(item.taskIds) ? item.taskIds.filter((taskId): taskId is string => typeof taskId === "string") : [],
   }));
 
   const awards = migrateArray(raw.awards, starter.awards, (item) => ({
@@ -263,17 +322,36 @@ function migrateWorkspaceData(raw: unknown): WorkspaceData {
     id: stringOr(item.id, `achievement-${cryptoId()}`),
     title: stringOr(item.title, "Untitled achievement"),
     detail: stringOr(item.detail, ""),
-    date: stringOr(item.date, dateKey(new Date())),
+    date: validDateOrEmpty(item.date, dateKey(new Date())),
+    category: item.category === "Academics" || item.category === "Competitions" || item.category === "Technology" || item.category === "Leadership" || item.category === "Personal milestone"
+      ? item.category
+      : "Personal milestone",
+    issuer: stringOr(item.issuer, ""),
+    evidenceName: stringOr(item.evidenceName, ""),
+    evidenceDataUrl: stringOr(item.evidenceDataUrl, ""),
   }));
 
-  const goals = migrateArray(raw.goals, starter.goals, (item) => ({
-    ...item,
-    id: stringOr(item.id, `goal-${cryptoId()}`),
-    title: stringOr(item.title, "Untitled goal"),
-    detail: stringOr(item.detail, ""),
-    target: stringOr(item.target, dateKey(new Date())),
-    done: booleanOr(item.done, false),
-  }));
+  const goals = migrateArray(raw.goals, starter.goals, (item) => {
+    const done = booleanOr(item.done, false) || item.status === "Completed";
+    return {
+      ...item,
+      id: stringOr(item.id, `goal-${cryptoId()}`),
+      title: stringOr(item.title, "Untitled goal"),
+      detail: stringOr(item.detail, ""),
+      target: validDateOrEmpty(item.target, ""),
+      done,
+      currentValue: numberOrUndefined(item.currentValue) ?? 0,
+      targetValue: numberOrUndefined(item.targetValue) ?? 0,
+      unit: stringOr(item.unit, ""),
+      status: done ? "Completed" : item.status === "Paused" ? "Paused" : "Active",
+      projectIds: Array.isArray(item.projectIds) ? item.projectIds.filter((projectId): projectId is string => typeof projectId === "string") : [],
+      taskIds: Array.isArray(item.taskIds) ? item.taskIds.filter((taskId): taskId is string => typeof taskId === "string") : [],
+    };
+  });
+
+  const migrationWeekStart = new Date();
+  migrationWeekStart.setHours(12, 0, 0, 0);
+  migrationWeekStart.setDate(migrationWeekStart.getDate() - ((migrationWeekStart.getDay() + 6) % 7));
 
   const habits = migrateArray(raw.habits, starter.habits, (item) => ({
     ...item,
@@ -283,6 +361,21 @@ function migrateWorkspaceData(raw: unknown): WorkspaceData {
     days: Array.isArray(item.days)
       ? item.days.filter((day): day is string => typeof day === "string")
       : [],
+    schedule: item.schedule === "Weekly" ? "Weekly" : "Daily",
+    scheduledDays: Array.isArray(item.scheduledDays)
+      ? Array.from(new Set(item.scheduledDays.filter((day): day is number => typeof day === "number" && Number.isInteger(day) && day >= 0 && day <= 6)))
+      : [],
+    completedDates: Array.isArray(item.completedDates)
+      ? Array.from(new Set(item.completedDates.filter((date): date is string => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date))))
+      : Array.isArray(item.days)
+        ? Array.from(new Set(item.days.flatMap((day) => {
+          const index = Number(day);
+          if (!Number.isInteger(index) || index < 0 || index > 6) return [];
+          const date = new Date(migrationWeekStart);
+          date.setDate(migrationWeekStart.getDate() + index);
+          return [dateKey(date)];
+        })))
+        : [],
   }));
 
   const schedule = isRecord(raw.schedule) && Array.isArray(raw.schedule.rotation) && Array.isArray(raw.schedule.schoolDays)
